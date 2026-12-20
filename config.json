@@ -1,0 +1,92 @@
+{
+  "petName": "Melvi",
+  "creature": "whale",
+  "modelFile": "livyatan-realistic.glb",
+  "streamerName": "Alcom",
+  "port": 7777,
+  "anthropicApiKey": "",
+  "model": "claude-haiku-5-5",
+  "twitchChannel": "",
+  "voice": {
+    "mode": "kokoro",
+    "name": "en-US-ChristopherNeural",
+    "pitch": "-12%",
+    "rate": "-4%",
+    "kokoroVoice": "am_fenrir",
+    "kokoroSpeed": 1,
+    "kokoroPath": "../alcom-mate/tts.js",
+    "effect": "deep"
+  },
+  "chat": {
+    "enabled": true,
+    "replyChance": 0.5,
+    "secondsBetweenReplies": 12,
+    "alwaysReplyWhenNamed": true,
+    "ignoreUsers": [
+      "nightbot",
+      "streamelements",
+      "streamlabs",
+      "moobot",
+      "fossabot"
+    ]
+  },
+  "cohost": {
+    "enabled": true,
+    "wakeWords": [
+      "melvi",
+      "melvy",
+      "melby",
+      "mel vi",
+      "malvi",
+      "melly"
+    ],
+    "chimeInChance": 0.3,
+    "secondsBetweenChimeIns": 25
+  },
+  "mic": {
+    "loudLevel": 0.35,
+    "loudSeconds": 0.4,
+    "sleepAfterSeconds": 90
+  },
+  "hotkeys": {
+    "laugh": "Ctrl+Alt+1",
+    "gasp": "Ctrl+Alt+2",
+    "hype": "Ctrl+Alt+3",
+    "chomp": "Ctrl+Alt+4",
+    "roast": "Ctrl+Alt+5",
+    "sleep": "Ctrl+Alt+6",
+    "hide": "Ctrl+Alt+0",
+    "orbit": "Ctrl+Alt+7"
+  },
+  "blockedWords": [],
+  "layout": {
+    "alcomX": 0.765,
+    "alcomY": 0.775,
+    "alcomR": 0.205,
+    "homeX": 0.63,
+    "homeY": 0.745,
+    "whaleSize": 0.165,
+    "guides": true
+  },
+  "orbit": {
+    "enabled": true,
+    "everySeconds": [
+      30,
+      60
+    ],
+    "durationSeconds": 16
+  },
+  "brain": "ollama",
+  "ollamaUrl": "http://127.0.0.1:11434",
+  "ollamaModel": "",
+  "selfTalk": {
+    "enabled": true,
+    "everySeconds": [
+      25,
+      50
+    ],
+    "adviceShare": 0.8
+  },
+  "watchScreen": true,
+  "vision": "off"
+}

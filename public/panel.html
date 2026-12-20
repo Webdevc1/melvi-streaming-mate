@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming mate panel</title>
+<style>
+  :root {
+    --bg: #04111d; --panel: #0a1f31; --panel2: #0e2a42; --line: #17405f;
+    --text: #e3f6ff; --dim: #86a9bf; --glow: #5ff6ff; --gold: #ffcf5c; --red: #ff6b7d; --green: #59f2a6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, #0b2a44 0%, var(--bg) 60%); color: var(--text);
+         font: 14px/1.4 "Segoe UI", system-ui, sans-serif; min-height: 100vh; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+  h1 span { color: var(--glow); text-shadow: 0 0 10px rgba(95,246,255,.5); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+  .chip { padding: 3px 9px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+  .chip b { font-weight: 600; }
+  .chip.ok b { color: var(--green); } .chip.warn b { color: var(--gold); } .chip.bad b { color: var(--red); }
+
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; padding: 14px 18px 24px; }
+  section { background: rgba(10, 31, 49, .85); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+  button:hover { border-color: var(--glow); box-shadow: 0 0 10px rgba(95,246,255,.25); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: linear-gradient(180deg, #1aa6c2, #0d6f8a); border-color: #3fd6f0; font-weight: 600; }
+  button.danger { border-color: #6b2a35; }
+
+  .meter { position: relative; height: 16px; border-radius: 8px; background: #021019; border: 1px solid var(--line); overflow: hidden; margin: 10px 0 4px; }
+  .meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #1aa6c2, var(--glow)); transition: width .06s linear; }
+  .meter i.loud { background: linear-gradient(90deg, #f2a33a, var(--gold)); }
+  .meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--gold); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row + .row { margin-top: 8px; }
+  label { color: var(--dim); }
+  input[type=text], select { font: inherit; color: var(--text); background: #021019; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+  input[type=text] { flex: 1; min-width: 0; }
+  input[type=range] { flex: 1; accent-color: var(--gold); }
+  .toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; color: var(--text); cursor: pointer; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--glow); }
+  .small { font-size: 12px; color: var(--dim); }
+
+  .reacts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .reacts button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; }
+  .reacts button kbd { font: 11px ui-monospace, Consolas, monospace; color: var(--dim); }
+
+  .feed { height: 260px; overflow-y: auto; background: #021019; border: 1px solid var(--line); border-radius: 10px; padding: 8px; font-size: 13px; }
+  .feed div { padding: 3px 2px; border-bottom: 1px solid rgba(23,64,95,.4); word-break: break-word; }
+  .feed .pet { color: var(--glow); } .feed .chat b { color: var(--gold); } .feed .me { color: #c7e1ef; } .feed .sys { color: var(--dim); font-size: 12px; }
+  .heard { min-height: 22px; color: var(--dim); font-style: italic; }
+  code { background: #021019; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="petName">Chomp</span> control panel</h1>
+  <div class="chips">
+    <div class="chip" id="cServer">Server <b>…</b></div>
+    <div class="chip" id="cMic">Mic <b>…</b></div>
+    <div class="chip" id="cOverlay">Overlay <b>…</b></div>
+    <div class="chip" id="cTwitch">Twitch <b>…</b></div>
+    <div class="chip" id="cClaude">Brain <b>…</b></div>
+    <div class="chip" id="cEyes">Eyes <b>…</b></div>
+    <div class="chip" id="cVoice">Voice <b>…</b></div>
+    <div class="chip" id="cKeys">Hotkeys <b>…</b></div>
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Your mic</h2>
+    <div class="row">
+      <button class="primary" id="micBtn">Start listening</button>
+      <select id="lang" title="Speech recognition language">
+        <option value="en-IN">English (India)</option>
+        <option value="en-US">English (US)</option>
+        <option value="en-GB">English (UK)</option>
+        <option value="hi-IN">Hindi</option>
+      </select>
+    </div>
+    <div class="meter"><i id="meterBar"></i><b id="loudMark"></b></div>
+    <div class="row"><label for="loud">Shout level</label><input type="range" id="loud" min="0.1" max="0.9" step="0.01"><span class="small" id="loudVal"></span></div>
+    <p class="small">When the bar passes the gold line, <span class="pn">Chomp</span> gets hyped. If you stay quiet for a while, it falls asleep.</p>
+    <div class="small">Heard:</div>
+    <div class="heard" id="heard">(nothing yet)</div>
+    <p class="small" id="srNote"></p>
+  </section>
+
+  <section>
+    <h2>Behaviour</h2>
+    <label class="toggle"><input type="checkbox" id="tListen" checked><span>Answer me when I say "<span class="pn">Chomp</span>"</span></label>
+    <label class="toggle"><input type="checkbox" id="tChime" checked>Chime in on its own now and then</label>
+    <label class="toggle"><input type="checkbox" id="tChat" checked>Read and answer Twitch chat</label>
+    <label class="toggle"><input type="checkbox" id="tEyes"><span>Watch my screen and give advice (stays on this PC with Ollama)</span></label>
+    <label class="toggle"><input type="checkbox" id="tSelf"><span>Talk on its own every <span id="selfEvery">60–120</span> s</span></label>
+    <div class="small" id="ovInfo" style="margin-top:6px"></div>
+    <div class="row" style="margin-top:8px"><label for="playing">Now playing</label><input type="text" id="playing" placeholder="e.g. Monster Hunter Wilds, first hunt"></div>
+    <p class="small">"Now playing" tells <span class="pn">Chomp</span> what's on screen, since it can't see it.</p>
+    <h2 style="margin-top:16px">Reactions</h2>
+    <div class="reacts" id="reacts"></div>
+  </section>
+
+  <section id="stage" hidden>
+    <h2>Circling Alcom</h2>
+    <label class="toggle"><input type="checkbox" id="tOrbit"><span>Circle Alcom on its own, every <span id="orbitEvery">30–60</span> s</span></label>
+    <div class="row"><button class="primary" id="orbitBtn">Circle him now</button><kbd id="orbitKey" class="small"></kbd></div>
+    <label class="toggle" style="margin-top:8px"><input type="checkbox" id="tGuides"><span>Show guides in OBS while I line things up</span></label>
+    <p class="small">Turn on the guides, then drag these until the gold ring sits around Alcom and the blue dot is where Melvi should wait.</p>
+    <div id="sliders"></div>
+  </section>
+
+  <section>
+    <h2>Talk through <span class="pn">Chomp</span></h2>
+    <div class="row"><input type="text" id="sayText" placeholder="Type a line…"><button id="sayBtn">Say it</button><button id="askBtn" title="Send this to Claude as if you said it">Ask</button></div>
+    <div class="row"><button class="danger" id="stopBtn">Stop talking</button></div>
+    <h2 style="margin-top:16px">Activity</h2>
+    <div class="feed" id="feed"></div>
+    <p class="small">OBS browser source: <code>http://localhost:<span id="port">7777</span>/overlay</code> <button id="copyBtn" style="padding:3px 8px">Copy</button></p>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let ws, petName = 'Chomp', hotkeys = {}, loudLevel = 0.35;
+const store = { get(k, d) { try { const v = localStorage.getItem('mate.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+                set(k, v) { try { localStorage.setItem('mate.' + k, JSON.stringify(v)); } catch {} } };
+
+// ---------- connection ----------
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { send({ type: 'hello', role: 'panel' }); chip('cServer', 'on', 'ok'); pushSettings(); };
+  ws.onclose = () => { chip('cServer', 'off', 'bad'); setTimeout(connect, 2000); };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+}
+function chip(id, text, cls) { const c = $(id); c.querySelector('b').textContent = text; c.className = 'chip ' + (cls || ''); }
+function handle(m) {
+  switch (m.type) {
+    case 'panelConfig':
+      if (typeof m.watchScreen === 'boolean') $('tEyes').checked = m.watchScreen;
+      if (m.selfTalk) { const ev = m.selfTalk.everySeconds; $('selfEvery').textContent = Array.isArray(ev) ? `${ev[0]}–${ev[1]}` : ev; $('tSelf').checked = !!m.selfTalk.enabled; }
+      petName = m.petName; hotkeys = m.hotkeys || {};
+      document.querySelectorAll('.pn').forEach(e => e.textContent = petName);
+      $('petName').textContent = petName; document.title = `${petName} control panel`;
+      if (!store.get('loud', null)) setLoud(m.mic?.loudLevel ?? 0.35);
+      buildReacts();
+      if (m.creature === 'whale' && m.layout) buildStage(m.layout, m.orbit || {}, m.hotkeys || {});
+      break;
+    case 'status':
+      chip('cOverlay', m.overlays ? `${m.overlays} open` : 'not open', m.overlays ? 'ok' : 'warn');
+      chip('cMic', m.mic ? 'on' : 'off', m.mic ? 'ok' : 'bad');
+      chip('cEyes', m.eyes || 'off', /^screen/.test(m.eyes || '') ? 'ok' : m.eyes === 'off' ? '' : 'warn');
+      $('ovInfo').innerHTML = (m.overlayInfo || []).map(o => {
+        const bad = !o.webgl || o.error || (o.loaded === false);
+        const msg = !o.webgl ? 'no 3D: turn on Browser Source Hardware Acceleration in OBS' : o.error ? esc(o.error) : !o.loaded ? 'loading model…' : `${o.fps} fps, ${o.size}`;
+        return `<div style="color:${bad ? 'var(--gold)' : 'var(--dim)'}">${esc(o.layer)} layer: ${msg}${o.loaded && o.fps && o.fps < 25 ? ' (low: set the source to 60 fps)' : ''}</div>`;
+      }).join('') || '<div style="color:var(--gold)">No overlay connected. Check the OBS browser source address and that run.bat is open.</div>';
+      if (m.state && typeof m.state.selfTalk === 'boolean') $('tSelf').checked = m.state.selfTalk;
+      chip('cTwitch', m.twitch, m.twitch === 'connected' || m.twitch === 'mock' ? 'ok' : m.twitch === 'off' ? 'warn' : 'bad');
+      chip('cClaude', m.claude, /^(ollama |claude$)/.test(m.claude) ? 'ok' : m.claude === 'built-in lines' || m.claude === 'Ollama off' ? 'warn' : 'bad');
+      chip('cVoice', m.tts, m.tts === 'neural' || m.tts === 'kokoro' ? 'ok' : 'warn');
+      chip('cKeys', m.hotkeys, m.hotkeys === 'on' ? 'ok' : 'warn');
+      break;
+    case 'say': feed(`${petName}: ${m.user ? '@' + m.user + ' ' : ''}${m.text}`, 'pet'); break;
+    case 'chat': feed(`<b>${esc(m.user)}</b>: ${esc(m.text)}`, 'chat', true); break;
+    case 'heard': feed(`You: ${m.text}`, 'me'); break;
+    case 'log': if (!/^\[(?:Chomp|react)\]/.test(m.text) && !m.text.startsWith(`[${petName}]`)) feed(m.text, 'sys'); break;
+  }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function feed(text, cls, html) {
+  const d = document.createElement('div'); d.className = cls;
+  if (html) d.innerHTML = text; else d.textContent = text;
+  const f = $('feed'); const atBottom = f.scrollHeight - f.scrollTop - f.clientHeight < 30;
+  f.appendChild(d); while (f.children.length > 200) f.firstChild.remove();
+  if (atBottom) f.scrollTop = f.scrollHeight;
+}
+
+// ---------- settings ----------
+function pushSettings() {
+  send({ type: 'settings', listen: $('tListen').checked, chimeIn: $('tChime').checked, chat: $('tChat').checked, nowPlaying: $('playing').value, loudLevel });
+}
+$('tEyes').onchange = () => send({ type: 'settings', watchScreen: $('tEyes').checked });
+$('tSelf').onchange = () => send({ type: 'settings', selfTalk: $('tSelf').checked });
+for (const id of ['tListen', 'tChime', 'tChat']) {
+  $(id).checked = store.get(id, true);
+  $(id).onchange = () => { store.set(id, $(id).checked); pushSettings(); };
+}
+$('playing').value = store.get('playing', '');
+$('playing').onchange = () => { store.set('playing', $('playing').value); pushSettings(); };
+
+function setLoud(v) {
+  loudLevel = +v; $('loud').value = v; $('loudVal').textContent = Math.round(v * 100) + '%';
+  $('loudMark').style.left = (v * 100) + '%';
+}
+setLoud(store.get('loud', 0.35));
+$('loud').oninput = () => { setLoud($('loud').value); store.set('loud', loudLevel); pushSettings(); };
+
+// ---------- reactions ----------
+// ---------- stage layout ----------
+const SLIDERS = [['alcomX', 'Alcom left ↔ right', 0, 1], ['alcomY', 'Alcom up ↕ down', 0, 1], ['alcomR', 'Circle size', 0.04, 0.4],
+                 ['homeX', 'Melvi left ↔ right', 0, 1], ['homeY', 'Melvi up ↕ down', 0, 1], ['whaleSize', 'Melvi size', 0.08, 0.5]];
+let layout = {};
+function buildStage(L, orbit, hk) {
+  layout = { ...L };
+  $('stage').hidden = false;
+  $('tOrbit').checked = !!orbit.enabled;
+  const ev = orbit.everySeconds; $('orbitEvery').textContent = Array.isArray(ev) ? `${ev[0]}–${ev[1]}` : ev;
+  $('orbitKey').textContent = hk.orbit || '';
+  $('tGuides').checked = !!L.guides;
+  $('sliders').innerHTML = '';
+  for (const [k, label, min, max] of SLIDERS) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = `<label style="min-width:130px">${label}</label><input type="range" min="${min}" max="${max}" step="0.005" value="${L[k]}"><span class="small" style="width:38px">${Math.round(L[k] * 100)}%</span>`;
+    const inp = row.querySelector('input'), out = row.querySelector('span');
+    inp.oninput = () => { layout[k] = +inp.value; out.textContent = Math.round(inp.value * 100) + '%'; send({ type: 'settings', layout: { [k]: +inp.value } }); };
+    $('sliders').appendChild(row);
+  }
+}
+$('tOrbit').onchange = () => send({ type: 'settings', orbitAuto: $('tOrbit').checked });
+$('tGuides').onchange = () => send({ type: 'settings', layout: { guides: $('tGuides').checked } });
+$('orbitBtn').onclick = () => send({ type: 'react', name: 'orbit' });
+
+const REACTS = [['laugh', 'Laugh'], ['gasp', 'Gasp'], ['hype', 'Hype'], ['chomp', 'Chomp!'], ['roast', 'Roast me'], ['sleep', 'Sleep / wake'], ['love', 'Love'], ['sad', 'Sad'], ['hide', 'Hide / show']];
+function buildReacts() {
+  $('reacts').innerHTML = '';
+  for (const [name, label] of REACTS) {
+    const b = document.createElement('button');
+    b.innerHTML = `<span>${label}</span>${hotkeys[name] ? `<kbd>${hotkeys[name]}</kbd>` : '<kbd>&nbsp;</kbd>'}`;
+    b.onclick = () => send({ type: 'react', name });
+    $('reacts').appendChild(b);
+  }
+}
+buildReacts();
+
+// ---------- talk ----------
+$('sayBtn').onclick = () => { const t = $('sayText').value.trim(); if (t) { send({ type: 'say', text: t }); $('sayText').value = ''; } };
+$('askBtn').onclick = () => { const t = $('sayText').value.trim(); if (t) { send({ type: 'ask', text: t }); feed(`You (typed): ${t}`, 'me'); $('sayText').value = ''; } };
+$('sayText').onkeydown = (e) => { if (e.key === 'Enter') (e.shiftKey ? $('askBtn') : $('sayBtn')).click(); };
+$('stopBtn').onclick = () => send({ type: 'stopTalking' });
+$('port').textContent = location.port || '80';
+$('copyBtn').onclick = () => navigator.clipboard.writeText(`http://localhost:${location.port}/overlay`).then(() => { $('copyBtn').textContent = 'Copied'; setTimeout(() => $('copyBtn').textContent = 'Copy', 1500); });
+
+// ---------- mic level + speech recognition ----------
+let micOn = false, stream, actx, rec, recWanted = false;
+$('lang').value = store.get('lang', 'en-IN');
+$('lang').onchange = () => { store.set('lang', $('lang').value); if (rec) { rec.lang = $('lang').value; try { rec.stop(); } catch {} } };
+
+$('micBtn').onclick = () => (micOn ? stopMic() : startMic(true));
+
+async function startMic(fromClick) {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false } });
+  } catch (e) {
+    $('srNote').textContent = fromClick ? 'Microphone blocked. Allow it from the icon in the address bar, then try again.' : 'Click "Start listening" so Melvi can hear you.';
+    showMicWarning(true); return;
+  }
+  actx = new AudioContext();
+  if (actx.state !== 'running') { try { await actx.resume(); } catch {} }
+  const src = actx.createMediaStreamSource(stream);
+  // ScriptProcessor runs on the audio clock, so the level keeps flowing even when
+  // this window is minimised or behind the game (normal timers get slowed down there).
+  const proc = actx.createScriptProcessor(2048, 1, 1);
+  const mute = actx.createGain(); mute.gain.value = 0;
+  src.connect(proc); proc.connect(mute); mute.connect(actx.destination);
+  micOn = true; $('micBtn').textContent = 'Stop listening'; store.set('micAuto', true); showMicWarning(false);
+  let smooth = 0, lastSend = 0;
+  proc.onaudioprocess = (e) => {
+    if (!micOn) return;
+    const buf = e.inputBuffer.getChannelData(0);
+    let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+    const lvl = Math.min(1, Math.sqrt(s / buf.length) * 3);
+    smooth = Math.max(lvl, smooth * 0.8);
+    const now = performance.now();
+    if (now - lastSend >= 75) {
+      lastSend = now;
+      send({ type: 'mic', level: +smooth.toFixed(3) });
+      if (!document.hidden) { $('meterBar').style.width = (smooth * 100) + '%'; $('meterBar').classList.toggle('loud', smooth > loudLevel); }
+    }
+  };
+  micProc = proc;
+  startRecognition();
+}
+let micProc = null;
+function showMicWarning(on) {
+  let w = $('micWarn');
+  if (!w) { w = document.createElement('div'); w.id = 'micWarn'; w.style.cssText = 'background:#5a3a08;color:#ffe3a3;padding:10px 18px;font-weight:600;border-bottom:1px solid #8a5a10'; document.body.insertBefore(w, document.querySelector('main')); }
+  w.textContent = `${petName} can't hear you: the mic is off. Click "Start listening".`;
+  w.style.display = on ? 'block' : 'none';
+}
+function stopMic() {
+  micOn = false; recWanted = false;
+  try { micProc && (micProc.onaudioprocess = null); } catch {}
+  try { rec && rec.stop(); } catch {}
+  stream && stream.getTracks().forEach(t => t.stop());
+  actx && actx.close();
+  $('micBtn').textContent = 'Start listening'; $('meterBar').style.width = '0';
+  store.set('micAuto', false);
+  send({ type: 'micOff' });
+}
+// Turn the mic back on by itself after a restart if it was on last time.
+setTimeout(() => { if (store.get('micAuto', true) && !micOn) startMic(false); else if (!micOn) showMicWarning(true); }, 600);
+
+function startRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('srNote').textContent = 'This browser can\'t turn speech into text. Open this panel in Edge or Chrome. The mic meter still works.'; return; }
+  rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = $('lang').value;
+  recWanted = true;
+  let lastInterim = 0;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i], text = r[0].transcript.trim();
+      if (r.isFinal) { if (text) { $('heard').textContent = text; send({ type: 'speech', text, final: true }); } }
+      else { $('heard').textContent = text + ' …'; if (Date.now() - lastInterim > 500) { lastInterim = Date.now(); send({ type: 'speech', final: false }); } }
+    }
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { recWanted = false; $('srNote').textContent = 'Speech-to-text was blocked. Allow the mic for this page.'; }
+    else if (e.error === 'network') $('srNote').textContent = 'Speech-to-text needs internet. Retrying…';
+  };
+  rec.onstart = () => { $('srNote').textContent = 'Listening. Say "' + petName + '" to talk to it.'; };
+  rec.onend = () => { if (recWanted && micOn) setTimeout(() => { try { rec.start(); } catch {} }, 250); };
+  // Edge sometimes stops recognising without an error; restart it if nothing arrives for a while.
+  clearInterval(window.__srWatch);
+  let lastResult = Date.now();
+  rec.addEventListener('result', () => { lastResult = Date.now(); });
+  window.__srWatch = setInterval(() => { if (recWanted && micOn && Date.now() - lastResult > 60000) { lastResult = Date.now(); try { rec.abort(); } catch {} } }, 15000);
+  try { rec.start(); } catch {}
+}
+
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "streaming-mate",
+  "version": "1.0.0",
+  "description": "Chomp, a baby Megalodon co-host overlay for OBS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node server.js --mock"
+  },
+  "dependencies": {
+    "msedge-tts": "^2.1.1",
+    "tmi.js": "^1.8.5",
+    "ws": "^8.23.4"
+  },
+  "optionalDependencies": {
+    "uiohook-napi": "^1.5.5"
+  },
+  "private": true
+}

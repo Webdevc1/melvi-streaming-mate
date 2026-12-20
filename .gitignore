@@ -1,0 +1,4 @@
+node_modules/
+*.log
+# your Claude API key, if you use one, lives here: never commit it
+api-key.txt

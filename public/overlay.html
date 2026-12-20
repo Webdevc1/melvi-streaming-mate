@@ -1,0 +1,775 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Streaming mate overlay</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  body.preview { background: radial-gradient(120% 90% at 50% 20%, #0f3550 0%, #061726 55%, #020812 100%); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  #bubble {
+    position: absolute; left: 50%; top: 0; width: max-content; max-width: min(80vw, 400px);
+    transform: translate(-50%, -100%) scale(.6); transform-origin: 50% 100%;
+    opacity: 0; transition: opacity .18s ease, transform .22s cubic-bezier(.2,1.4,.4,1);
+    padding: 12px 18px 14px; border-radius: 20px;
+    background: rgba(4, 22, 38, .88);
+    border: 2px solid #5ff6ff; box-shadow: 0 0 18px rgba(95, 246, 255, .45), inset 0 0 14px rgba(95, 246, 255, .12);
+    color: #eafcff; font: 700 clamp(16px, 3.6vw, 24px)/1.25 "Baloo 2", "Segoe UI", system-ui, sans-serif;
+    text-shadow: 0 1px 0 #000; pointer-events: none; white-space: pre-wrap; word-break: break-word;
+  }
+  #bubble.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  #bubble::after {
+    content: ""; position: absolute; left: var(--tail, 50%); bottom: -11px; width: 18px; height: 18px;
+    background: rgba(4, 22, 38, .95); border-right: 2px solid #5ff6ff; border-bottom: 2px solid #5ff6ff;
+    transform: translateX(-50%) rotate(45deg);
+  }
+  #bubble .to { display: block; font-size: .7em; color: #ffcf5c; letter-spacing: .02em; margin-bottom: 1px; }
+  #bubble .ghost { opacity: 0; }
+
+  .zzz { position: absolute; color: #9fe9ff; font: 800 28px "Baloo 2", system-ui, sans-serif; pointer-events: none;
+         text-shadow: 0 0 10px rgba(95, 246, 255, .8); animation: zfloat 2.6s ease-out forwards; }
+  @keyframes zfloat { from { opacity: 0; transform: translate(0, 0) scale(.6) rotate(-10deg); }
+                      20% { opacity: 1; }
+                      to { opacity: 0; transform: translate(40px, -90px) scale(1.3) rotate(12deg); } }
+
+  #thinking { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); display: flex; gap: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #thinking.show { opacity: 1; }
+  #thinking i { width: 10px; height: 10px; border-radius: 50%; background: #5ff6ff; box-shadow: 0 0 8px #5ff6ff; animation: dot 1s infinite ease-in-out; }
+  #thinking i:nth-child(2) { animation-delay: .15s; } #thinking i:nth-child(3) { animation-delay: .3s; }
+  @keyframes dot { 0%, 100% { transform: translateY(0); opacity: .4; } 50% { transform: translateY(-8px); opacity: 1; } }
+
+  #previewnote { display: none; position: absolute; left: 10px; top: 8px; color: #9fe9ff; font: 600 12px system-ui; opacity: .75; }
+  body.preview #previewnote { display: block; }
+  body.back #bubble, body.back #thinking, body.back .zzz, body.back #soundhint, body.back #previewnote { display: none !important; }
+  #guides { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #guides.show { display: block; }
+  #guides .ring { position: absolute; border: 3px dashed #ffcf5c; border-radius: 50%; transform: translate(-50%, -50%); }
+  #guides .home { position: absolute; width: 22px; height: 22px; border: 3px solid #5ff6ff; border-radius: 50%; transform: translate(-50%, -50%); }
+  #guides span { position: absolute; transform: translate(-50%, 8px); font: 700 15px system-ui; color: #ffcf5c; text-shadow: 0 1px 2px #000; white-space: nowrap; }
+  #soundhint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); color: #9fe9ff; font: 600 13px system-ui; opacity: .8; display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="bubble"></div>
+<div id="thinking"><i></i><i></i><i></i></div>
+<div id="guides"><div class="ring"></div><span class="rl">Alcom</span><div class="home"></div><span class="hl" style="color:#5ff6ff">Melvi's spot</span></div>
+<div id="previewnote">Preview background only. In OBS it's see-through.</div>
+<div id="soundhint">Click once to enable sound (not needed in OBS)</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+const params = new URLSearchParams(location.search);
+if (params.has('preview')) document.body.classList.add('preview');
+const SIDE = params.get('side') || 'center';   // where the pet sits: left, center, right
+const SIZE = Math.max(0.3, Math.min(3, +(params.get('size') || 1)));   // ?size=1.3 makes it bigger
+let whale = null;   // set when the creature is the Livyatan
+
+// ---------------- config (sent by server) ----------------
+let CFG = { petName: 'Chomp', mic: { loudLevel: 0.35, loudSeconds: 0.4, sleepAfterSeconds: 90 }, voiceMode: 'blub', hasModel: false };
+
+// ---------------- renderer / scene ----------------
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: params.has('test'), powerPreference: 'high-performance' });
+} catch (e) {
+  // Shown inside OBS so the problem is visible right where you'd look for the pet.
+  document.body.insertAdjacentHTML('beforeend', '<div style="position:absolute;inset:auto 0 0 0;padding:14px;background:#600;color:#fff;font:700 18px system-ui">Streaming mate: this browser source has no 3D (WebGL). In OBS: Settings, Advanced, tick "Browser Source Hardware Acceleration", then restart OBS.</div>');
+  window.__webglError = String(e && e.message || e);
+  throw e;
+}
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+// Stage mode: two copies of this page in OBS, one under Alcom (?layer=back) and one over him (?layer=front).
+// Each draws only its side of the plane Alcom stands on, so Melvi can swim behind him.
+const LAYER = params.get('layer');
+if (LAYER === 'back') { document.body.classList.add('back'); renderer.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)]; }
+if (LAYER === 'front') renderer.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)];
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
+camera.position.set(0, 0.35, 7.2);
+camera.lookAt(0, 0.1, 0);
+
+scene.add(new THREE.HemisphereLight(0xcdefff, 0x0a2440, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(3, 5, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0x5ff6ff, 2.2); rim.position.set(-4, 2, -4); scene.add(rim);
+const under = new THREE.PointLight(0x3aa0ff, 6, 8); under.position.set(0, -2.2, 2); scene.add(under);
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // keep the pet the same size whatever the browser-source shape
+  camera.fov = w / h < 1 ? 32 / Math.max(w / h, 0.55) : 32;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ---------------- the placeholder baby Megalodon ----------------
+const C = { back: 0x3b6286, belly: 0xe8f4f6, fin: 0x34597c, glow: 0x5ff6ff, mouth: 0x3a0f22, tooth: 0xfffbf0 };
+
+function extrudeShape(shape, depth, color) {
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: depth * 0.5, bevelSize: depth * 0.6, bevelSegments: 3, curveSegments: 18 });
+  g.translate(0, 0, -depth / 2);
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.55 }));
+}
+
+const X0 = -1.3, LEN = 2.45, ZS = 0.92, BODY_YAW = -0.8;
+function buildShark() {
+  const root = new THREE.Group();     // moved around by moods
+  const body = new THREE.Group();     // the shark itself
+  root.add(body);
+
+  // Body: a chubby lathe from tail (s=0) to nose (s=1), turned so the nose points +X.
+  // Big head, small tail: baby proportions.
+  const prof = [[0, .08], [.08, .13], [.16, .2], [.26, .3], [.36, .4], [.46, .49], [.56, .56], [.66, .6], [.74, .6], [.81, .57], [.87, .51], [.92, .42], [.96, .3], [.985, .17], [1, 0]];
+  const pts = prof.map(([s, r]) => new THREE.Vector2(r, X0 + s * LEN));
+  const bg = new THREE.LatheGeometry(pts, 56);
+  bg.rotateZ(-Math.PI / 2);
+  bg.scale(1, 1.0, ZS);
+  const col = [], pos = bg.attributes.position, cb = new THREE.Color(C.back), cl = new THREE.Color(C.belly), tmp = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    const k = THREE.MathUtils.smoothstep(y, -0.2, 0.14);
+    tmp.copy(cl).lerp(cb, k);
+    col.push(tmp.r, tmp.g, tmp.b);
+  }
+  bg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  bg.computeVertexNormals();
+  const bodyMesh = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.02 }));
+  body.add(bodyMesh);
+  const R = (x) => { const s = (x - X0) / LEN; for (let i = 1; i < prof.length; i++) if (s <= prof[i][0]) { const [s0, r0] = prof[i - 1], [s1, r1] = prof[i]; return r0 + (r1 - r0) * (s - s0) / (s1 - s0); } return 0; };
+  // point on the skin: th = angle around the body measured from straight down, + towards +Z
+  const skin = (x, th, out = 1) => { const r = R(x) * out; return new THREE.Vector3(x, -r * Math.cos(th), r * Math.sin(th) * ZS); };
+
+  // Tail fin (bigger upper lobe, like a real shark)
+  const ts = new THREE.Shape();
+  ts.moveTo(0.05, 0.06);
+  ts.quadraticCurveTo(-0.3, 0.35, -0.62, 0.86);
+  ts.quadraticCurveTo(-0.5, 0.35, -0.28, 0.0);
+  ts.quadraticCurveTo(-0.45, -0.22, -0.5, -0.5);
+  ts.quadraticCurveTo(-0.2, -0.25, 0.05, -0.06);
+  ts.lineTo(0.05, 0.06);
+  const tail = new THREE.Group();
+  tail.position.set(-1.24, 0.02, 0);
+  tail.add(extrudeShape(ts, 0.07, C.fin));
+  body.add(tail);
+
+  // Dorsal fin
+  const ds = new THREE.Shape();
+  ds.moveTo(0.3, 0); ds.quadraticCurveTo(0.05, 0.25, -0.22, 0.6); ds.quadraticCurveTo(-0.22, 0.25, -0.38, 0); ds.lineTo(0.3, 0);
+  const dorsal = extrudeShape(ds, 0.07, C.fin);
+  dorsal.position.set(-0.12, 0.5, 0);
+  body.add(dorsal);
+
+  // Pectoral fins
+  const ps = new THREE.Shape();
+  ps.moveTo(0.18, 0); ps.quadraticCurveTo(0.0, -0.2, -0.32, -0.5); ps.quadraticCurveTo(-0.1, -0.2, -0.18, 0); ps.lineTo(0.18, 0);
+  const pecs = [1, -1].map(side => {
+    const g = new THREE.Group();
+    g.position.set(0.25, -0.33, 0.4 * side);
+    const m = extrudeShape(ps, 0.05, C.fin);
+    m.rotation.x = side * -0.9;
+    g.add(m);
+    body.add(g);
+    return g;
+  });
+
+  // Little pelvic fins + second dorsal for silhouette
+  const small = new THREE.Shape(); small.moveTo(0.1, 0); small.quadraticCurveTo(-0.05, 0.1, -0.16, 0.2); small.quadraticCurveTo(-0.12, 0.08, -0.14, 0); small.lineTo(.1, 0);
+  const d2 = extrudeShape(small, 0.04, C.fin); d2.position.set(-0.85, 0.17, 0); body.add(d2);
+  const an = extrudeShape(small, 0.04, C.fin); an.position.set(-0.83, -0.15, 0); an.rotation.x = Math.PI; body.add(an);
+
+  // Gills
+  const gillMat = new THREE.MeshStandardMaterial({ color: 0x1d3954, roughness: 0.8 });
+  for (const side of [1, -1]) for (let i = 0; i < 3; i++) {
+    const g = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.2, 2, 6), gillMat);
+    const x = 0.4 - i * 0.08;
+    g.position.copy(skin(x, side * 1.55, 1.0));
+    g.rotation.set(side * 0.25, 0, -0.15);
+    body.add(g);
+  }
+
+  // Eyes (big and round, it's a baby)
+  const eyes = [1, -1].map(side => {
+    const g = new THREE.Group();
+    g.position.copy(skin(0.7, side * 1.92, 0.93));
+    const dir = new THREE.Vector3(0.75, 0.25, side).normalize();
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.19, 28, 20), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 }));
+    white.scale.set(1, 1, 0.62);
+    const pupilHolder = new THREE.Group();
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.125, 24, 18), new THREE.MeshStandardMaterial({ color: 0x07131f, roughness: 0.15 }));
+    pupil.scale.set(1, 1, 0.5);
+    pupil.position.z = 0.07;
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    shine.position.set(0.045, 0.05, 0.135);
+    const shine2 = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    shine2.position.set(-0.04, -0.035, 0.13);
+    pupilHolder.add(pupil, shine, shine2);
+    g.add(white, pupilHolder);
+    body.add(g);
+    return { g, pupilHolder, pupil };
+  });
+
+  // Mouth: a smile line wrapped around the snout. The strip between the upper
+  // and lower lip is rebuilt every frame, so it can open while talking.
+  const N = 28;
+  const mouthGeo = new THREE.BufferGeometry();
+  mouthGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((N + 1) * 2 * 3), 3));
+  const idx = []; for (let i = 0; i < N; i++) { const a = i * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+  mouthGeo.setIndex(idx);
+  const mouthMesh = new THREE.Mesh(mouthGeo, new THREE.MeshBasicMaterial({ color: C.mouth, side: THREE.DoubleSide }));
+  body.add(mouthMesh);
+  const lip = (u, open) => {
+    const w = 1 - u * u;
+    const xu = 1.02 - 0.26 * u * u;                       // corners sit further back
+    const th = u * 1.3;
+    const up = skin(xu, th, 1.012);
+    const lo = skin(xu - open * 0.16 * w - 0.012 * w, th * (1 - 0.1 * open * w), 1.012);
+    lo.y -= open * 0.09 * w;                               // jaw drops
+    return [up, lo];
+  };
+  const teeth = [];
+  const toothGeo = new THREE.ConeGeometry(0.026, 0.06, 6); toothGeo.translate(0, 0.03, 0); toothGeo.rotateX(Math.PI / 2);
+  const toothMat = new THREE.MeshStandardMaterial({ color: C.tooth, roughness: 0.3 });
+  for (let i = 0; i < 7; i++) { const t = new THREE.Mesh(toothGeo, toothMat); t.userData.u = (i / 6 - 0.5) * 1.5; body.add(t); teeth.push(t); }
+  const setMouth = (open) => {
+    const p = mouthGeo.attributes.position;
+    for (let i = 0; i <= N; i++) {
+      const [up, lo] = lip(i / N * 2 - 1, open);
+      p.setXYZ(i * 2, up.x, up.y, up.z); p.setXYZ(i * 2 + 1, lo.x, lo.y, lo.z);
+    }
+    p.needsUpdate = true; mouthGeo.computeBoundingSphere();
+    for (const t of teeth) {
+      const [up, lo] = lip(t.userData.u, open);
+      t.position.copy(up);
+      t.up.set(0, 1, 0);
+      t.lookAt(t.position.clone().add(new THREE.Vector3().subVectors(lo, up).normalize()).applyMatrix4(body.matrixWorld));
+      t.scale.setScalar(Math.min(1, 0.45 + open * 1.2));
+    }
+  };
+
+  // Bioluminescent spots along the flanks (deep-sea glow)
+  const spotMat = new THREE.MeshStandardMaterial({ color: C.glow, emissive: C.glow, emissiveIntensity: 1.2, roughness: 0.3 });
+  const spots = [];
+  const spotPos = [[0.05, 0.12], [-0.2, 0.13], [-0.45, 0.1], [-0.68, 0.06], [-0.1, -0.05], [-0.36, -0.04], [-0.88, 0.03]];
+  for (const side of [1, -1]) for (const [x, y] of spotPos) {
+    const r = R(x);
+    const zz = Math.sqrt(Math.max(r * r - y * y, 0)) * ZS;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), spotMat);
+    m.position.set(x, y, side * zz);
+    body.add(m); spots.push(m);
+  }
+
+  body.rotation.y = BODY_YAW;   // three-quarter view, facing the viewer's right
+  return { root, body, tail, dorsal, pecs, eyes, setMouth, teeth, spotMat, bodyMesh };
+}
+
+let shark = buildShark();
+scene.add(shark.root);
+let glbMixer = null, modelLoading = false;
+
+// Swap in the Tripo model if assets/pet.glb exists.
+async function loadModel() {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+  const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  loader.load('/assets/pet.glb', (gltf) => {
+    const model = gltf.scene;
+    model.traverse(o => {
+      if (o.isMesh) {
+        if (o.geometry.attributes.tangent) o.geometry.deleteAttribute('tangent'); // Tripo tangents render black
+        o.frustumCulled = false;
+      }
+    });
+    const box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    // fit: about as long as the placeholder shark, never taller than ~1.4 units
+    const s = Math.min(2.4 / Math.max(size.x, size.z), 1.4 / size.y);
+    model.position.sub(center.multiplyScalar(s)); model.scale.setScalar(s);
+    const holder = new THREE.Group(); holder.add(model);
+    holder.rotation.y = +(params.get('yaw') ?? -0.5);   // ?yaw= in the OBS URL turns the model
+    shark.root.remove(shark.body);
+    shark.root.add(holder);
+    shark = { ...shark, body: holder, glb: true };
+    if (gltf.animations.length) {
+      glbMixer = new THREE.AnimationMixer(model);
+      const clip = gltf.animations.find(a => /idle|swim/i.test(a.name)) || gltf.animations[0];
+      glbMixer.clipAction(clip).play();
+    }
+  }, undefined, (e) => console.warn('pet.glb failed to load, keeping the placeholder', e));
+}
+
+// ---------------- bubbles ----------------
+function bubbleTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(200,250,255,.9)'; g.lineWidth = 3; g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(160,240,255,.18)'; g.fill();
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.beginPath(); g.ellipse(22, 21, 7, 4.5, -0.6, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const bubbleMat = new THREE.SpriteMaterial({ map: bubbleTexture(), transparent: true, depthWrite: false });
+const bubbles = [];
+for (let i = 0; i < 50; i++) { const s = new THREE.Sprite(bubbleMat.clone()); s.visible = false; scene.add(s); bubbles.push({ s, life: 0, v: 0, wob: 0 }); }
+function emitBubble(from, size = 0.08, speed = 0.9) {
+  const b = bubbles.find(b => b.life <= 0); if (!b) return;
+  b.s.position.copy(from).add(new THREE.Vector3((Math.random() - .5) * .2, (Math.random() - .5) * .2, (Math.random() - .5) * .2));
+  const sz = size * (0.6 + Math.random() * 0.8); b.s.scale.set(sz, sz, 1);
+  b.life = 1; b.v = speed * (0.7 + Math.random() * 0.6); b.wob = Math.random() * 6; b.s.visible = true;
+}
+function updateBubbles(dt, t) {
+  for (const b of bubbles) {
+    if (b.life <= 0) continue;
+    b.life -= dt * 0.45;
+    b.s.position.y += b.v * dt;
+    b.s.position.x += Math.sin(t * 3 + b.wob) * 0.004;
+    b.s.material.opacity = Math.min(1, b.life * 2);
+    if (b.life <= 0) b.s.visible = false;
+  }
+}
+
+// ---------------- sound: blub voice + effects ----------------
+const AC = window.AudioContext || window.webkitAudioContext;
+const actx = new AC();
+const master = actx.createGain(); master.gain.value = LAYER === 'back' ? 0 : 0.8; master.connect(actx.destination);
+const analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(master);
+const anaBuf = new Uint8Array(analyser.fftSize);
+let blubEnv = 0;   // mouth movement for the blub voice
+
+function tryResume() { if (actx.state !== 'running') actx.resume().catch(() => {}); }
+addEventListener('pointerdown', () => { tryResume(); document.getElementById('soundhint').style.display = 'none'; });
+setTimeout(() => { if (actx.state !== 'running' && !window.obsstudio) document.getElementById('soundhint').style.display = 'block'; }, 1500);
+
+function blip(freq, dur, type = 'sine', vol = 0.25, when = actx.currentTime) {
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, when);
+  o.frequency.exponentialRampToValueAtTime(freq * 1.35, when + dur * 0.5);
+  o.frequency.exponentialRampToValueAtTime(freq * 0.8, when + dur);
+  g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(vol, when + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  o.connect(g); g.connect(analyser); o.start(when); o.stop(when + dur + 0.02);
+}
+let noiseBuf = null;
+function noise(dur, freq, q, vol, when = actx.currentTime, type = 'lowpass') {
+  if (!noiseBuf) { noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const src = actx.createBufferSource(); src.buffer = noiseBuf;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = actx.createGain(); g.gain.setValueAtTime(0.0001, when); g.gain.exponentialRampToValueAtTime(vol, when + Math.min(0.08, dur * 0.2)); g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  src.connect(f); f.connect(g); g.connect(master); src.start(when); src.stop(when + dur + 0.05);
+}
+function sfx(name) {
+  tryResume();
+  const t = actx.currentTime;
+  if (name === 'click') { for (let i = 0; i < 6; i++) noise(0.012, 3500, 6, 0.25, t + i * 0.045, 'bandpass'); }
+  if (name === 'blow') { noise(1.3, 1200, 0.7, 0.35, t); noise(0.9, 400, 0.7, 0.25, t + 0.05); }
+  if (name === 'splash') { noise(0.9, 900, 0.5, 0.45, t); noise(0.5, 2500, 0.8, 0.2, t + 0.05, 'highpass'); }
+  if (name === 'yawn') { const o = actx.createOscillator(), g = actx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(70, t + 1.4); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5); const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500; o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 1.6); }
+  if (name === 'chomp') { blip(180, 0.09, 'square', 0.35, t); blip(90, 0.12, 'triangle', 0.4, t + 0.02); }
+  if (name === 'pop') { for (let i = 0; i < 6; i++) blip(500 + Math.random() * 700, 0.07, 'sine', 0.15, t + i * 0.06); }
+  if (name === 'gasp') blip(700, 0.25, 'sine', 0.2, t);
+  if (name === 'laugh') { for (let i = 0; i < 5; i++) blip(520 - i * 25, 0.1, 'triangle', 0.2, t + i * 0.12); }
+}
+
+// Animal Crossing-style babble, one blip per syllable-ish chunk
+function blubSpeak(text, totalMs) {
+  tryResume();
+  const chunks = text.match(/[aeiouy]+|[^aeiouy\s]+/gi)?.filter(c => /[aeiouy]/i.test(c)) || ['a'];
+  const step = Math.max(0.07, Math.min(0.13, totalMs / 1000 / chunks.length));
+  const base = (whale ? 200 : 520) + Math.random() * 60;
+  chunks.forEach((c, i) => {
+    const when = actx.currentTime + 0.05 + i * step;
+    const f = base * (1 + (c.charCodeAt(0) % 7) * 0.06) * (i === chunks.length - 1 && /\?/.test(text) ? 1.4 : 1);
+    blip(f, step * 0.85, 'triangle', 0.18, when);
+  });
+  return chunks.length * step * 1000 + 200;
+}
+
+// ---------------- speech bubble ----------------
+const bubbleEl = document.getElementById('bubble');
+const thinkingEl = document.getElementById('thinking');
+let talking = null;       // {id, text, start, dur, audio}
+let hideBubbleAt = 0;
+
+function showLine(msg) {
+  if (LAYER === 'back') return;   // only the front layer talks
+
+  stopTalking(false);
+  thinkingEl.classList.remove('show');
+  const to = msg.user ? `<span class="to">@${escapeHtml(msg.user)}</span>` : '';
+  bubbleEl.innerHTML = `${to}<span class="txt"></span><span class="ghost"></span>`;
+  bubbleEl.querySelector('.ghost').textContent = msg.text;   // reserves the final size so the bubble doesn't jump
+  bubbleEl.classList.add('show');
+  const estMs = 900 + msg.text.length * 62;
+  talking = { id: msg.id, text: msg.text, start: performance.now(), dur: estMs, audio: null };
+  if (msg.mood) startReaction(msg.mood === 'hype' ? 'hype' : msg.mood, true);
+
+  if (whale) { const n = 2 + Math.floor(msg.text.length / 40); for (let i = 0; i < n; i++) setTimeout(() => sfx('click'), 300 + Math.random() * estMs); }
+  const blubFallback = () => { if (talking && talking.id === msg.id) { talking.dur = blubSpeak(msg.text, estMs); talking.start = performance.now(); } };
+  if (msg.audio && CFG.voiceMode !== 'blub') {
+    const a = new Audio(msg.audio);
+    if (whale || msg.effect && msg.effect !== 'none') { const fx = voiceFx(msg.effect || 'deep'); a.preservesPitch = false; a.playbackRate = fx.rate; }
+    a.crossOrigin = 'anonymous';
+    try { actx.createMediaElementSource(a).connect(fxIn || analyser); } catch {}
+    tryResume();
+    a.onloadedmetadata = () => { if (talking && talking.id === msg.id && isFinite(a.duration)) { talking.dur = a.duration * 1000; talking.start = performance.now(); } };
+    a.onended = () => endLine(msg.id);
+    a.onerror = blubFallback;
+    a.play().catch(blubFallback);
+    talking.audio = a;
+  } else {
+    blubFallback();
+  }
+}
+// Deep-sea voice effect (same idea as the desktop mate): bass, darker top end, a watery room and a little echo.
+const FX = { none: { rate: 1, wet: 0, lowpass: 20000, bass: 0, echo: 0 }, deep: { rate: 0.92, wet: 0.14, lowpass: 8500, bass: 4, echo: 0.05 }, abyss: { rate: 0.85, wet: 0.32, lowpass: 5200, bass: 6, echo: 0.22 } };
+let fxIn = null, fxNodes = null;
+function voiceFx(name) {
+  const fx = FX[name] || FX.deep;
+  if (!fxNodes) {
+    const c = actx;
+    const input = c.createGain(), bass = c.createBiquadFilter(), low = c.createBiquadFilter(), dry = c.createGain(), wet = c.createGain();
+    const verb = c.createConvolver(), delay = c.createDelay(1), fb = c.createGain(), echo = c.createGain();
+    bass.type = 'lowshelf'; bass.frequency.value = 220; low.type = 'lowpass'; low.Q.value = 0.5; delay.delayTime.value = 0.13;
+    const n = Math.floor(c.sampleRate * 2.2), ir = c.createBuffer(2, n, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { lp = lp * 0.7 + (Math.random() * 2 - 1) * 0.3; d[i] = lp * Math.pow(1 - i / n, 2.8); } }
+    verb.buffer = ir;
+    input.connect(bass); bass.connect(low); low.connect(dry); dry.connect(analyser);
+    low.connect(verb); verb.connect(wet); wet.connect(analyser);
+    low.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(echo); echo.connect(analyser);
+    fxNodes = { bass, low, dry, wet, fb, echo }; fxIn = input;
+  }
+  fxNodes.bass.gain.value = fx.bass; fxNodes.low.frequency.value = fx.lowpass;
+  fxNodes.dry.gain.value = 1 - fx.wet * 0.5; fxNodes.wet.gain.value = fx.wet;
+  fxNodes.fb.gain.value = fx.echo * 0.8; fxNodes.echo.gain.value = fx.echo;
+  return fx;
+}
+function escapeHtml(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function endLine(id) {
+  if (!talking || talking.id !== id) return;
+  const t = talking; talking = null;
+  if (t.audio) t.audio.pause();
+  bubbleEl.querySelector('.txt').textContent = t.text;
+  hideBubbleAt = performance.now() + 2600;
+  send({ type: 'spoken', id });
+}
+function stopTalking(hide = true) {
+  if (talking) { if (talking.audio) talking.audio.pause(); send({ type: 'spoken', id: talking.id }); talking = null; }
+  if (hide) bubbleEl.classList.remove('show');
+}
+
+function updateBubble(now) {
+  if (talking) {
+    const p = Math.min(1, (now - talking.start) / talking.dur);
+    const n = Math.ceil(talking.text.length * Math.min(1, p * 1.08));
+    const txt = bubbleEl.querySelector('.txt'), ghost = bubbleEl.querySelector('.ghost');
+    txt.textContent = talking.text.slice(0, n); ghost.textContent = talking.text.slice(n);
+    if (p >= 1 && !talking.audio) endLine(talking.id);
+    if (talking && talking.audio && now - talking.start > talking.dur + 3000) endLine(talking.id);
+  } else if (hideBubbleAt && now > hideBubbleAt) {
+    bubbleEl.classList.remove('show'); hideBubbleAt = 0;
+  }
+}
+
+// ---------------- moods & reactions ----------------
+const DUR = { laugh: 1.8, gasp: 1.3, hype: 2.2, chomp: 1.1, roast: 2.5, smug: 2.5, love: 2.4, sad: 2.6, wake: 1.0 };
+let reaction = null;  // {name, t0, dur}
+function startReaction(name, quiet) {
+  if (whale) { whale.react(name === 'smug' ? 'roast' : name); return; }
+  if (!DUR[name]) return;
+  reaction = { name, t0: clock.elapsedTime, dur: DUR[name] };
+  if (!quiet) {
+    if (name === 'laugh') sfx('laugh');
+    if (name === 'gasp') sfx('gasp');
+    if (name === 'hype') sfx('pop');
+  }
+}
+
+const mic = { level: 0, seen: false, lastMsg: 0, lastVoice: performance.now(), loudFor: 0, excitedUntil: 0 };
+function nudgeAwake() { mic.lastVoice = performance.now(); }
+let forcedSleep = false, hidden = false, hideAmt = 0, thinkingUntil = 0, glanceUntil = 0;
+let lastZ = 0;
+
+// smoothed animation parameters
+const P = { bobAmp: .08, bobSpd: 1.4, tailSpd: 5, tailAmp: .35, eye: 1, glow: .9, y: 0, roll: 0, speedUp: 0 };
+const T = { ...P };
+function lerpP(dt) { const k = 1 - Math.exp(-dt * 4); for (const n in P) P[n] += (T[n] - P[n]) * k; }
+
+function currentMood(now) {
+  if (forcedSleep) return 'sleepy';
+  if (now < mic.excitedUntil) return 'excited';
+  // only doze off from real silence: the panel's mic must actually be sending levels
+  if (mic.seen && now - mic.lastMsg < 5000 && !talking && now - mic.lastVoice > (CFG.mic.sleepAfterSeconds ?? 90) * 1000) return 'sleepy';
+  return 'idle';
+}
+
+function mouthLevel() {
+  if (!talking) return 0;
+  analyser.getByteTimeDomainData(anaBuf);
+  let sum = 0; for (let i = 0; i < anaBuf.length; i++) { const v = (anaBuf[i] - 128) / 128; sum += v * v; }
+  const rms = Math.sqrt(sum / anaBuf.length);
+  if (rms > 0.005) return Math.min(1, rms * 5);
+  // no signal (audio not routed): fake chatter
+  const t = performance.now() / 1000; return 0.35 + 0.35 * Math.abs(Math.sin(t * 13) * Math.sin(t * 5.3));
+}
+
+const clock = new THREE.Clock();
+let mouthOpen = 0, blinkT = 2 + Math.random() * 3, blinkPhase = 0, wasSleepy = false;
+const headWorld = new THREE.Vector3(), tmpV = new THREE.Vector3();
+
+// Tell the control panel how this overlay is doing (shows up there, handy when OBS shows nothing).
+let frames = 0, fps = 0, lastFpsAt = performance.now();
+function reportStatus() {
+  send({ type: 'overlayStatus', layer: LAYER || 'box', webgl: true, loaded: !!whale || !CFG.creature || CFG.creature !== 'whale', fps, size: `${innerWidth}x${innerHeight}`, mood: currentMood(performance.now()), error: window.__loadError || '' });
+}
+setInterval(reportStatus, 3000);
+
+function animate() {
+  requestAnimationFrame(animate);
+  frames++;
+  if (performance.now() - lastFpsAt > 1000) { fps = frames; frames = 0; lastFpsAt = performance.now(); }
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, now = performance.now();
+
+  // mic driven mood
+  const lvl = mic.level;
+  if (lvl > 0.04) mic.lastVoice = now;
+  if (lvl > (CFG.mic.loudLevel ?? 0.22)) mic.loudFor += dt; else mic.loudFor = Math.max(0, mic.loudFor - dt * 2);
+  if (mic.loudFor > (CFG.mic.loudSeconds ?? 0.4)) { if (now > mic.excitedUntil) emitBurst(6); mic.excitedUntil = now + 3000; }
+
+  const mood = currentMood(now);
+  if (wasSleepy && mood !== 'sleepy') startReaction('wake', true);
+  wasSleepy = mood === 'sleepy';
+
+  if (whale) {
+    const ml = mouthLevel();
+    mouthOpen += (ml - mouthOpen) * (1 - Math.exp(-dt * 22));
+    whale.update({ dt, mood, talk: mouthOpen, hidden, camera, size: SIZE, thinking: now < thinkingUntil, glance: now < glanceUntil });
+    const sh = whale.shake || 0;
+    camera.position.x = sh > 0 ? (Math.random() - .5) * sh * 0.3 : 0;
+    camera.position.y = 0.35 + (sh > 0 ? (Math.random() - .5) * sh * 0.3 : 0);
+    if (!hidden && Math.random() < (mood === 'excited' ? 0.2 : 0.015)) emitBubble(whale.headPos(), 0.08, 0.8);
+    if (talking && Math.random() < 0.04) emitBubble(whale.headWorld([0, 0.12, 0.5]), 0.05, 0.9);
+    updateBubbles(dt, t); updateBubble(now); placeHtml();
+    renderer.render(scene, camera);
+    return;
+  }
+
+  Object.assign(T, { bobAmp: .08, bobSpd: 1.4, tailSpd: 5, tailAmp: .32, eye: 1, glow: .9, y: 0, roll: 0, speedUp: 0 });
+  if (mood === 'excited') Object.assign(T, { bobAmp: .16, bobSpd: 4.2, tailSpd: 15, tailAmp: .5, eye: 1.18, glow: 2.2, speedUp: 1 });
+  if (mood === 'sleepy') Object.assign(T, { bobAmp: .035, bobSpd: .55, tailSpd: 1.4, tailAmp: .14, eye: .07, glow: .3, y: -.18, roll: .16 });
+  if (talking) { T.tailSpd = Math.max(T.tailSpd, 7); T.glow = Math.max(T.glow, 1.3); }
+  lerpP(dt);
+
+  const root = shark.root, body = shark.body;
+  // base pose
+  const baseX = SIDE === 'left' ? -0.9 : SIDE === 'right' ? 0.9 : 0;
+  root.position.set(baseX, -0.55 + P.y + Math.sin(t * P.bobSpd) * P.bobAmp, 0);
+  root.rotation.set(0, Math.sin(t * 0.7) * 0.08, Math.sin(t * P.bobSpd * 0.5) * 0.04 + P.roll);
+  root.scale.setScalar(1);
+  let eye = P.eye, extraMouth = 0, pupilScale = 1, happyEyes = false, glow = P.glow;
+
+  // one-shot reactions
+  if (reaction) {
+    const p = (t - reaction.t0) / reaction.dur;
+    if (p >= 1) reaction = null;
+    else {
+      const env = Math.sin(Math.PI * p);
+      switch (reaction.name) {
+        case 'laugh':
+          root.rotation.z += Math.sin(p * 46) * 0.13 * (1 - p);
+          root.position.y += Math.abs(Math.sin(p * 23)) * 0.12 * (1 - p);
+          extraMouth = 0.55 + 0.35 * Math.abs(Math.sin(p * 23)); happyEyes = true; break;
+        case 'gasp': {
+          const e = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+          root.position.z -= 0.5 * e; root.position.y += 0.15 * e; root.scale.setScalar(1 + 0.1 * e);
+          eye = 1.45; pupilScale = 0.55; extraMouth = 0.75 * e; break;
+        }
+        case 'hype': {
+          const e = THREE.MathUtils.smootherstep(p, 0.1, 0.8);
+          root.rotation.x += e * Math.PI * 2;
+          root.position.y += env * 0.55; eye = 1.2; glow = 3; extraMouth = 0.5 * env;
+          if (Math.random() < 0.5) emitBubble(headPos(), 0.1, 1.4);
+          break;
+        }
+        case 'chomp': {
+          const lunge = p < 0.45 ? THREE.MathUtils.smoothstep(p, 0, 0.45) : 1 - THREE.MathUtils.smoothstep(p, 0.5, 1);
+          root.position.z += lunge * 1.6; root.position.y += lunge * 0.15;
+          extraMouth = p < 0.42 ? THREE.MathUtils.smoothstep(p, 0, 0.35) * 1.2 : 0;
+          if (p >= 0.42 && !reaction.snapped) { reaction.snapped = true; sfx('chomp'); shake = 0.25; }
+          eye = p < 0.42 ? 0.75 : 1.1; break;
+        }
+        case 'roast': case 'smug':
+          root.rotation.z += -0.12 * env; root.rotation.y += 0.25 * env; eye = 0.5; break;
+        case 'love':
+          root.rotation.y += Math.sin(p * Math.PI * 2) * 0.4; happyEyes = true; glow = 2.4;
+          if (Math.random() < 0.25) emitBubble(headPos(), 0.12, 0.8); break;
+        case 'sad':
+          root.position.y -= 0.2 * env; root.rotation.z += 0.1 * env; eye = 0.55; pupilScale = 1.15; break;
+        case 'wake':
+          root.position.y += Math.sin(p * Math.PI) * 0.25; eye = 1.35; pupilScale = 0.7; break;
+      }
+    }
+  }
+  if (now < thinkingUntil) { eye = Math.min(eye, 0.85); }
+
+  // hide / show: dive down out of frame
+  hideAmt += ((hidden ? 1 : 0) - hideAmt) * (1 - Math.exp(-dt * 3));
+  root.position.y -= hideAmt * 3.2;
+  root.visible = hideAmt < 0.98;
+
+  // camera shake after a chomp
+  if (shake > 0) { shake = Math.max(0, shake - dt); camera.position.x = (Math.random() - .5) * shake * 0.3; camera.position.y = 0.35 + (Math.random() - .5) * shake * 0.3; }
+  else { camera.position.x = 0; camera.position.y = 0.35; }
+
+  if (glbMixer) glbMixer.update(dt * (1 + P.speedUp));
+
+  // parts of the placeholder shark
+  const m = mouthLevel();
+  mouthOpen += (Math.max(m, extraMouth) - mouthOpen) * (1 - Math.exp(-dt * 22));
+  if (!shark.glb) {
+    shark.tail.rotation.y = Math.sin(t * P.tailSpd) * P.tailAmp;
+    shark.dorsal.rotation.x = Math.sin(t * P.tailSpd - 1) * 0.04;
+    shark.pecs.forEach((g, i) => g.rotation.x = Math.sin(t * P.tailSpd * 0.6 + i * Math.PI) * 0.18);
+    body.rotation.y = BODY_YAW + Math.sin(t * P.tailSpd) * P.tailAmp * 0.12;
+
+    // blinking
+    blinkT -= dt;
+    if (blinkT <= 0) { blinkPhase = 0.16; blinkT = 2.5 + Math.random() * 4; }
+    let blink = 1;
+    if (blinkPhase > 0) { blinkPhase -= dt; blink = Math.abs(blinkPhase - 0.08) / 0.08; }
+    const lookUp = now < thinkingUntil ? 0.06 : 0;
+    const glance = now < glanceUntil ? 0.05 : 0;
+    for (const e of shark.eyes) {
+      const open = happyEyes ? 0.18 : Math.max(0.07, eye * blink);
+      e.g.scale.set(Math.min(1.25, Math.max(1, eye)), Math.min(1.3, open), 1);
+      e.pupil.scale.set(pupilScale, pupilScale, 0.5);
+      e.pupilHolder.position.set(glance, lookUp, 0);
+      e.pupilHolder.visible = !happyEyes && open > 0.12;
+    }
+    body.updateMatrixWorld();
+    shark.setMouth(mouthOpen);
+    shark.spotMat.emissiveIntensity = glow * (0.85 + 0.15 * Math.sin(t * 3));
+  } else {
+    // GLB: squash and stretch while talking, since there is no jaw bone to drive
+    body.scale.set(1 + mouthOpen * 0.04, 1 - mouthOpen * 0.06 + (P.eye < 0.2 ? -0.03 : 0), 1);
+  }
+
+  // ambient bubbles and sleepy Zzz
+  const hp = headPos();
+  if (!hidden && Math.random() < (mood === 'excited' ? 0.25 : 0.03)) emitBubble(hp, 0.07, 0.8);
+  if (talking && Math.random() < 0.06) emitBubble(hp, 0.05, 0.9);
+  if (mood === 'sleepy' && !hidden && now - lastZ > 1300) { lastZ = now; spawnZ(); }
+  updateBubbles(dt, t);
+  updateBubble(now);
+  placeHtml();
+
+  renderer.render(scene, camera);
+}
+let shake = 0;
+
+function headPos() {
+  if (whale) return whale.headPos();
+  // a point just above the snout in world space
+  if (shark.glb) { shark.root.updateMatrixWorld(); return tmpV.set(0.5, 0.6, 0).applyMatrix4(shark.root.matrixWorld).clone(); }
+  shark.body.updateMatrixWorld();
+  return tmpV.set(0.75, 0.45, 0).applyMatrix4(shark.body.matrixWorld).clone();
+}
+function emitBurst(n) { const hp = headPos(); for (let i = 0; i < n; i++) emitBubble(hp, 0.09, 1.3); }
+
+function toScreen(v) {
+  const p = v.clone().project(camera);
+  return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight };
+}
+function placeHtml() {
+  shark.root.updateMatrixWorld();
+  const top = whale ? toScreen(whale.headPos().add(new THREE.Vector3(0, 0.35, 0))) : toScreen(new THREE.Vector3(shark.root.position.x, shark.root.position.y + 0.95, 0));
+  const head = toScreen(headPos());
+  const w = bubbleEl.offsetWidth || 200;
+  const x = Math.max(w / 2 + 8, Math.min(innerWidth - w / 2 - 8, head.x));
+  const y = Math.max((bubbleEl.offsetHeight || 60) + 10, top.y - 10);
+  bubbleEl.style.left = x + 'px'; bubbleEl.style.top = y + 'px';
+  bubbleEl.style.setProperty('--tail', `${Math.max(24, Math.min(w - 24, head.x - (x - w / 2)))}px`);
+  thinkingEl.style.left = head.x + 'px'; thinkingEl.style.top = (top.y - 6) + 'px';
+}
+function spawnZ() {
+  const h = toScreen(headPos());
+  const z = document.createElement('div'); z.className = 'zzz'; z.textContent = 'z';
+  z.style.left = (h.x + 10) + 'px'; z.style.top = (h.y - 30) + 'px'; z.style.fontSize = (20 + Math.random() * 14) + 'px';
+  document.body.appendChild(z); setTimeout(() => z.remove(), 2700);
+}
+
+// ---------------- server connection ----------------
+let ws = null;
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function connect() {
+  if (params.has('nows')) return;
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { send({ type: 'hello', role: 'overlay' }); reportStatus(); };
+  ws.onclose = () => setTimeout(connect, 2000);
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+}
+function handle(m) {
+  switch (m.type) {
+    case 'orbit': if (whale) whale.startOrbit(m.start, m.dur); break;
+    case 'config':
+      if (m.layout) { drawGuides(m.layout); if (whale && LAYER) whale.setStage(m.layout, LAYER); }
+      CFG = { ...CFG, ...m, mic: { ...CFG.mic, ...m.mic } };
+      forcedSleep = !!m.forcedSleep; hidden = !!m.hidden;
+      if (m.creature === 'whale') {
+        if (!whale && !modelLoading && m.hasModel) {
+          modelLoading = true;
+          import('/whale.js').then(async (mod) => {
+            const w = new mod.Whale(scene, { sfx, bubble: emitBubble, z: spawnZ, event: (name) => { if (LAYER !== 'back') send({ type: 'event', name }); } });
+            await w.load(m.modelUrl);
+            if (LAYER && CFG.layout) w.setStage(CFG.layout, LAYER);
+            scene.remove(shark.root);
+            whale = w; window.whale = w;
+          }).catch(e => { console.warn('whale failed to load, keeping the placeholder', e); window.__loadError = 'model failed to load: ' + (e && e.message || e); modelLoading = false; });
+        }
+      } else if (m.hasModel && !shark.glb && !modelLoading) { modelLoading = true; loadModel(); }
+      break;
+    case 'mic': mic.level = m.level; mic.seen = true; mic.lastMsg = performance.now(); break;
+    case 'micOff': mic.seen = false; nudgeAwake(); break;
+    case 'say': nudgeAwake(); showLine(m); break;
+    case 'react': nudgeAwake(); startReaction(m.name); if (m.name === 'roast') thinkingUntil = performance.now() + 4000; break;
+    case 'thinking': if (whale && !whale.act) whale.react('sonar'); thinkingUntil = performance.now() + 4000; thinkingEl.classList.add('show'); setTimeout(() => { if (!talking) thinkingEl.classList.remove('show'); }, 4000); break;
+    case 'hearing': mic.lastVoice = performance.now(); break;
+    case 'chatPing': nudgeAwake(); glanceUntil = performance.now() + 700; break;
+    case 'visibility': hidden = m.hidden; if (hidden) stopTalking(); break;
+    case 'forceSleep': forcedSleep = m.on; if (!m.on) nudgeAwake(); break;
+    case 'stopTalking': stopTalking(); break;
+  }
+}
+connect();
+
+function drawGuides(L) {
+  const g = document.getElementById('guides');
+  g.classList.toggle('show', !!L.guides && LAYER !== 'back');
+  const ring = g.querySelector('.ring'), d = L.alcomR * 2 * innerWidth;
+  ring.style.left = (L.alcomX * 100) + '%'; ring.style.top = (L.alcomY * 100) + '%'; ring.style.width = d + 'px'; ring.style.height = d * 0.55 + 'px';
+  const rl = g.querySelector('.rl'); rl.style.left = (L.alcomX * 100) + '%'; rl.style.top = `calc(${L.alcomY * 100}% + ${d * 0.275}px)`;
+  const h = g.querySelector('.home'); h.style.left = (L.homeX * 100) + '%'; h.style.top = (L.homeY * 100) + '%';
+  const hl = g.querySelector('.hl'); hl.style.left = (L.homeX * 100) + '%'; hl.style.top = (L.homeY * 100) + '%';
+}
+addEventListener('resize', () => CFG.layout && drawGuides(CFG.layout));
+
+// test hooks: ?test in the URL exposes window.mate for screenshots
+if (params.has('test')) window.mate = { handle, startReaction, mic, get whale() { return whale; }, setMood(m) { if (m === 'sleepy') forcedSleep = true; if (m === 'excited') mic.excitedUntil = performance.now() + 1e7; } };
+animate();
+</script>
+</body>
+</html>
