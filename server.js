@@ -54,6 +54,8 @@ let lastChimeIn = 0;
 let lastNamedReply = 0;
 
 const { Eyes } = require('./eyes');
+const light = require('./light');
+light.start();
 cfg.watchScreen = cfg.watchScreen !== false;
 const SESSION_START = Date.now();
 let lastSpokeAt = Date.now();   // last time the streamer's mic picked up talking
@@ -136,8 +138,16 @@ function overlayConfig() {
     hasModel: fs.existsSync(path.join(ROOT, 'assets', MODEL_FILE)),
     hidden: state.hidden, forcedSleep: state.forcedSleep,
     layout: cfg.layout,
+    fps: light.now.fps,
+    // the preview window draws Melvi a third time; pause it while OBS is already showing him
+    pausePreview: light.now.mode !== 'normal' && [...clients].some(c => c.role === 'overlay' && c.info?.obs),
   };
 }
+light.on((next) => {
+  log(`[light] ${next.mode} mode${next.ai.gpu ? '' : next.ai.model ? `, thinking with ${next.ai.model} on the CPU` : ', using lines written ahead'}`);
+  broadcast('overlay', overlayConfig());
+  if (next.ai.gpu) fillBank();
+});
 
 wss.on('connection', (ws) => {
   ws.role = 'unknown';
@@ -190,9 +200,10 @@ wss.on('connection', (ws) => {
       case 'spoken': finishSpeaking(m.id); break;
       case 'overlayStatus': {
         const before = JSON.stringify(ws.info || {});
-        ws.info = { layer: m.layer, webgl: m.webgl, loaded: m.loaded, fps: m.fps, error: m.error, size: m.size, mood: m.mood };
+        ws.info = { obs: !!m.obs, layer: m.layer, webgl: m.webgl, loaded: m.loaded, fps: m.fps, error: m.error, size: m.size, mood: m.mood };
         if (m.mood) lastMood = m.mood;
         if (before !== JSON.stringify(ws.info)) pushStatus();
+        if (m.obs && !JSON.parse(before).obs && light.now.mode !== 'normal') broadcast('overlay', overlayConfig());
         break;
       }
       case 'event': onPetEvent(m.name); break;
@@ -481,8 +492,9 @@ function alcomModel() {
 
 // Brain: Ollama on this PC (free, like the desktop mate), then Claude if there's a key, then built-in lines.
 let ollamaDownUntil = 0, ollamaModelName = '';
-async function ollamaThink(task) {
+async function ollamaThink(task, quietly = false) {
   if (now() < ollamaDownUntil) return null;
+  if (light.resting) { if (status.claude !== 'lines written ahead') { status.claude = 'lines written ahead'; pushStatus(); } return null; }
   const base = (cfg.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/$/, '');
   try {
     // one model for everything: Melvi's own setting, else whatever Alcom uses, else a vision model if
@@ -490,21 +502,21 @@ async function ollamaThink(task) {
     let model = cfg.ollamaModel || alcomModel() || (eyes && eyes.visionModel) || ollamaModelName;
     if (!model) {
       const tags = await (await fetch(base + '/api/tags', { signal: AbortSignal.timeout(4000) })).json();
-      model = ollamaModelName = (tags.models || [])[0]?.name || '';
+      model = ollamaModelName = light.pickModel((tags.models || []).map(m => m.name));
       if (!model) { ollamaDownUntil = now() + 60000; status.claude = 'Ollama has no models'; pushStatus(); return null; }
     }
-    broadcast('overlay', { type: 'thinking' });
-    const ctx = contextBlock();
+    if (!quietly) broadcast('overlay', { type: 'thinking' });
+    const ctx = quietly ? '' : contextBlock();
     const res = await fetch(base + '/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(40000),
-      body: JSON.stringify({
+      body: JSON.stringify(light.request({
         model, stream: false, keep_alive: '30m',
         options: { temperature: 0.95, top_p: 0.95, num_predict: 80, repeat_penalty: 1.15 },
         messages: [
           { role: 'system', content: systemPrompt() + (ctx ? `\n\nWhat you know right now:\n${ctx}` : '') },
           { role: 'user', content: `${task}\nWrite only ${PET}'s line, nothing else.` },
         ],
-      }),
+      })),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -573,7 +585,37 @@ const CANNED_WHALE = {
   chat: ['{user}, welcome to the abyss. Mind my teeth.', '{user}, excellent question. I will ask my squid.', '{user}, you may stay. For now.', 'Hello {user}. You look crunchy. I mean friendly.'],
   event: ['{user}, thank you! You are pod family now!', '{user}, legend! The whole abyss heard that!', '{user}! That deserves a full breach!'],
 };
+// ---------- lines written ahead ----------
+// While the big model still has the GPU, Melvi writes a stock of fresh lines. During a game he
+// uses those, so he keeps talking without taking any GPU memory from it.
+const BANK_FILE = path.join(ROOT, 'lines.json'), BANK_SIZE = 14;
+const BANK_ASKS = {
+  chimein: () => `${STREAMER} is in the middle of playing a game. Say one short thing that fits almost any moment of any game: a tease, a cheer or a quick thought. At most 18 words. Do not name a game, a monster or an event you cannot see.`,
+  roast: () => `Playfully roast ${STREAMER}'s gaming skills in one line of at most 18 words. Do not name a game or an event you cannot see.`,
+  streamer: () => `${STREAMER} just said your name while playing. Answer with one short line of at most 15 words that works whatever he said.`,
+};
+let bank = { chimein: [], roast: [], streamer: [] }, filling = false;
+try { bank = { ...bank, ...JSON.parse(fs.readFileSync(BANK_FILE, 'utf8')) }; } catch {}
+function saveBank() { try { fs.writeFileSync(BANK_FILE, JSON.stringify(bank, null, 1)); } catch {} }
+async function fillBank() {
+  if (filling || cfg.brain !== 'ollama') return;
+  filling = true;
+  try {
+    for (let misses = 0; misses < 6;) {
+      const kind = Object.keys(BANK_ASKS).sort((a, b) => bank[a].length - bank[b].length)[0];
+      if (bank[kind].length >= BANK_SIZE || !light.now.ai.gpu) return;
+      if (!speaking) {
+        const line = await ollamaThink(`${BANK_ASKS[kind]}\nDo not repeat these:\n${bank[kind].slice(-6).map(l => '- ' + l).join('\n')}`, true);
+        if (line && line.length <= 140 && !bank[kind].includes(line)) { bank[kind].push(line); saveBank(); misses = 0; } else misses++;
+      }
+      await new Promise(r => setTimeout(r, 1500));
+    }
+  } finally { filling = false; }
+}
+setTimeout(fillBank, 20000);
+
 function canned(kind, extra) {
+  if (light.resting && bank[kind]?.length) { const line = bank[kind].shift(); saveBank(); return line; }
   const set = CREATURE === 'whale' ? CANNED_WHALE : CANNED;
   const list = set[kind] || set.chimein;
   const pick = list[Math.floor(Math.random() * list.length)];

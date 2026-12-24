@@ -63,10 +63,10 @@
     "alcomX": 0.765,
     "alcomY": 0.775,
     "alcomR": 0.205,
-    "homeX": 0.63,
+    "homeX": 0.46,
     "homeY": 0.745,
     "whaleSize": 0.165,
-    "guides": true
+    "guides": false
   },
   "orbit": {
     "enabled": true,
@@ -80,7 +80,7 @@
   "ollamaUrl": "http://127.0.0.1:11434",
   "ollamaModel": "",
   "selfTalk": {
-    "enabled": true,
+    "enabled": false,
     "everySeconds": [
       25,
       50

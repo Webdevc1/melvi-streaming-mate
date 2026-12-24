@@ -5,6 +5,7 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const light = require('./light');
 
 const ENTERTAINMENT = /youtube|netflix|prime video|hotstar|jiocinema|instagram|reddit|twitter|\bx\.com|facebook|9gag|crunchyroll|spotify/i;
 const GAMES = /eve online|monster hunter|battle cats|steam|epic games|albion|valorant|minecraft|genshin|elden ring|league of legends|counter-strike|cs2|dota|fortnite|apex|overwatch/i;
@@ -150,6 +151,7 @@ class Eyes {
   // Take a screenshot and have a vision model describe it. Returns the description or null.
   async look({ streamer, apiKey, ollamaUrl, claudeModel }) {
     if (this.cfg.watchScreen === false || process.platform !== 'win32' || this.looking) return null;
+    if (!light.now.ai.gpu) { this.status = 'window titles (game mode)'; return null; }   // no picture model while a game needs the GPU
     if (this.cfg.vision === 'off') { this.status = 'window titles'; return null; }   // titles only, no screenshots, no extra model
     if (this.current && (this.current.kind === 'private' || this.current.kind === 'away')) return null;   // never look at private apps
     this.looking = true;

@@ -13,3 +13,4 @@ Times are IST. Only the final code survived, so the history below is from the bu
 | 20 Dec, ~13:20–13:47 | Gives real advice based on what you're doing. Screenshot vision with Gemma came first, then it switched to window titles and the same Ollama model as Alcom, so the GPU isn't overloaded. |
 | 20 Dec, 13:47 | State of the code when it went on GitHub. `(commit)` |
 | 21 Dec, 06:24 | Put on GitHub with this timeline. `(commit)` |
+| 24 Dec, 08:50-09:35 | **Light mode** for games and recording, decided by the keeper (`light.js`). In a game Melvi uses lines he wrote ahead (`lines.json`), so he keeps talking without the GPU. 30 frames a second while recording, and the preview window rests while OBS shows him. |

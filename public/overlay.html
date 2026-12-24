@@ -534,12 +534,16 @@ const headWorld = new THREE.Vector3(), tmpV = new THREE.Vector3();
 // Tell the control panel how this overlay is doing (shows up there, handy when OBS shows nothing).
 let frames = 0, fps = 0, lastFpsAt = performance.now();
 function reportStatus() {
-  send({ type: 'overlayStatus', layer: LAYER || 'box', webgl: true, loaded: !!whale || !CFG.creature || CFG.creature !== 'whale', fps, size: `${innerWidth}x${innerHeight}`, mood: currentMood(performance.now()), error: window.__loadError || '' });
+  send({ type: 'overlayStatus', obs: !!window.obsstudio, layer: LAYER || 'box', webgl: true, loaded: !!whale || !CFG.creature || CFG.creature !== 'whale', fps, size: `${innerWidth}x${innerHeight}`, mood: currentMood(performance.now()), error: window.__loadError || '' });
 }
 setInterval(reportStatus, 3000);
 
+let FPS = 60, paused = false, lastDraw = 0;       // set by the server (see light.js)
 function animate() {
   requestAnimationFrame(animate);
+  const at = performance.now();
+  if (at - lastDraw < 1000 / (paused ? 2 : FPS) - 3) return;
+  lastDraw = at;
   frames++;
   if (performance.now() - lastFpsAt > 1000) { fps = frames; frames = 0; lastFpsAt = performance.now(); }
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, now = performance.now();
@@ -729,6 +733,9 @@ function handle(m) {
       if (m.layout) { drawGuides(m.layout); if (whale && LAYER) whale.setStage(m.layout, LAYER); }
       CFG = { ...CFG, ...m, mic: { ...CFG.mic, ...m.mic } };
       forcedSleep = !!m.forcedSleep; hidden = !!m.hidden;
+      if (m.fps) FPS = m.fps;
+      paused = !!m.pausePreview && params.has('preview') && !window.obsstudio;
+      document.getElementById('previewnote').textContent = paused ? 'Preview resting while you record. OBS still shows Melvi at full speed.' : 'Preview background only. In OBS it\'s see-through.';
       if (m.creature === 'whale') {
         if (!whale && !modelLoading && m.hasModel) {
           modelLoading = true;
