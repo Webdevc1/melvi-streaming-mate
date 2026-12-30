@@ -49,6 +49,8 @@
     "sleepAfterSeconds": 90
   },
   "hotkeys": {
+    "died": "Ctrl+Alt+8",
+    "won": "Ctrl+Alt+9",
     "laugh": "Ctrl+Alt+1",
     "gasp": "Ctrl+Alt+2",
     "hype": "Ctrl+Alt+3",
@@ -80,7 +82,7 @@
   "ollamaUrl": "http://127.0.0.1:11434",
   "ollamaModel": "",
   "selfTalk": {
-    "enabled": false,
+    "enabled": true,
     "everySeconds": [
       25,
       50
@@ -88,5 +90,13 @@
     "adviceShare": 0.8
   },
   "watchScreen": true,
-  "vision": "off"
+  "vision": "off",
+  "soul": {
+    "enabled": true,
+    "adviceShare": 0.3,
+    "spice": "savage",
+    "rememberViewers": true,
+    "squidPerHour": 6,
+    "quietMinutes": 5
+  }
 }

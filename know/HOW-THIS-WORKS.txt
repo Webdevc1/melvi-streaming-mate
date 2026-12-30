@@ -1,0 +1,22 @@
+What Melvi knows about your games. One file per game. Edit them, add your own, then restart Melvi.
+
+# Name of the game
+window: words that are in the game's window title (use / between several)
+
+## what the tip is about
+heard: what you'd say when you need it
+keys: single words that fit when you ask something ("how do I...", "which button...", "should I...")
+say: what Melvi says out loud (a second "say" line is used the second time)
+fact: the plain fact, for his own thinking
+from: where the fact comes from
+
+In a "heard" line:
+  a/b     either word
+  word?   the word may be missing
+  *       up to five other words
+  <       only at the start of a sentence
+Swearing, "dude", "like" and apostrophes are taken out before he compares, so write cant, wont, im.
+"not:" lines work the same way and stop the tip.
+"anytime: yes" means he may also say it by himself when it's quiet.
+
+Keep it to buttons and how things work. No story, no spoilers: you play blind.

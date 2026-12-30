@@ -759,6 +759,7 @@ function handle(m) {
     case 'visibility': hidden = m.hidden; if (hidden) stopTalking(); break;
     case 'forceSleep': forcedSleep = m.on; if (!m.on) nudgeAwake(); break;
     case 'stopTalking': stopTalking(); break;
+    case 'reload': location.reload(); break;
   }
 }
 connect();

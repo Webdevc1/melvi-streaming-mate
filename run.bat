@@ -17,7 +17,11 @@ if not exist "node_modules\ws" (
 rem Open the control panel and the overlay preview as soon as the server is up.
 start "" /min cmd /c "%~dp0open-pages.bat"
 
+rem The panel's Restart button makes node stop with code 75.
+set MELVI_LOOP=1
+:again
 node server.js
+if %errorlevel%==75 goto again
 echo.
 echo The streaming mate stopped. Press any key to close.
 pause >nul

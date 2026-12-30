@@ -18,6 +18,21 @@ What Melvi does on its own:
 
 The hotkeys work the same: Ctrl+Alt+3 (hype) makes it **breach** out of the top of the box, Ctrl+Alt+4 makes it lunge and snap its jaws, Ctrl+Alt+5 gives you a smug side-eye before it roasts you.
 
+### The buttons along the top of the panel
+
+| Button | Click it to |
+|---|---|
+| **Server** | Restart Melvi. He keeps his memory. |
+| **Mic** | Turn listening on or off. |
+| **Overlay** | Copy the OBS links, open the preview, or refresh every overlay (OBS too). |
+| **Twitch** | Type your channel and connect. No login needed. |
+| **Brain** | Start Ollama, choose the model, or make him say something. |
+| **Eyes** | Choose what he sees: nothing, window titles, or your screen. |
+| **Voice** | Pick the engine, voice, speed and effect, and hear it. |
+| **Hotkeys** | Change any key combination, or pause them all. |
+
+Everything you choose is saved in `config.json`, except pausing the hotkeys.
+
 ### Circling Alcom (front and back layers)
 
 To swim *behind* Alcom and back out in front, Melvi uses two browser sources that cover the whole canvas:
@@ -35,16 +50,57 @@ Melvi circles every 30–60 seconds after the last lap (change `orbit.everySecon
 - **Voice:** Melvi borrows the desktop mate's **Kokoro** voice (from `..\alcom-mate`), voice `am_fenrir`, with a deep-sea effect. If Kokoro can't load, it falls back to the Edge voice, then to whale babble. Change `voice.kokoroVoice` to any voice the desktop mate lists (for example `bm_lewis` or `am_onyx`), and `voice.effect` to `none`, `deep` or `abyss`.
 - **Talking on its own:** every 60–120 s of quiet, Melvi says something unprompted about the game, chat, Alcom, the deep, its teeth... Turn it off in the panel. It also sometimes comments when it eats a squid, wakes up, yawns, blows or circles Alcom.
 
+### Melvi's personality (`soul.js`)
+
+Melvi is a co-host, not a pet, and he wants two things: his **wages in squid**, and **your job**.
+
+| What | How it works |
+|---|---|
+| **Moods** | Hunger, pride, affection, annoyance, boredom and hype rise and fall. They change how he talks: sulking, smug, starving, bored, hyped, soft or deadpan. |
+| **Wages** | You owe him 6 squid per hour. Unpaid squid grows 10% between streams. Say *"Melvi, here's five squid"* or press **Pay all squid**. |
+| **The takeover** | A seven-chapter plot to become warden. It moves at most one chapter per stream. |
+| **Grudges** | He counts deaths and wins per game, and remembers when you say things like "this is easy" or "one more try". Die within 15 minutes and he quotes you. |
+| **Bets** | He bets squid that you'll die within a few minutes. The bet settles itself. |
+| **Running jokes** | If you or chat laugh within 15 seconds of a line, he remembers it and does a new twist later. |
+| **Viewers** | He knows who is new and who came back, and ranks them from plankton to pod family. |
+| **Knowing when to stop** | *"Melvi, shut up"* silences him for 5 minutes, or until you say his name. If you sound really fed up, he drops the jokes for 10 minutes. |
+
+- He hears you die from what you **say** ("I died", "I carted"). If you die silently, press **Ctrl+Alt+8** (died) or **Ctrl+Alt+9** (won), or use the panel buttons.
+- Every choice is made in code, and the shared Ollama model only words the line. If it invents a number or repeats itself, a ready-made line is used. In game mode, when the model rests, ready-made lines keep the personality going.
+- His memory is in `soul.json` and good moments are listed in `clips.md`. Both stay on this PC. For viewers he stores names, dates and visit counts, never their messages.
+- Optional settings in `config.json`: `"soul": { "adviceShare": 0.3, "spice": "normal", "squidPerHour": 6, "quietMinutes": 5, "rememberViewers": true, "enabled": true }`
+
+### Melvi helps when you're stuck
+
+He listens to what you say while you play. When you sound stuck ("where is my ship?", "why is it not firing?") and he has a note that fits, he waits three seconds, and tells you if you haven't found it yourself. This needs no AI model, so it works in the middle of a game.
+
+- **His notes** are in the `know` folder: EVE Online, Monster Hunter Wilds and Battle Cats. 46 notes, each with the web page it came from. They cover buttons and how things work, never the story, because you play blind.
+- **Add your own** in Notepad. `know\HOW-THIS-WORKS.txt` explains it. Restart Melvi after.
+- **Which game** he takes from the window title, then *Now playing* in the panel, then the keeper.
+- He doesn't repeat the same note within four minutes, and stays quiet when you explain something to your viewers.
+- Ask him directly too: "Melvi, how do I warp?" If a note fits, he uses it. If not, the model answers, and during a game he says he doesn't know.
+- Turn it off with *Chime in on its own* in the panel. `"helpAfterSeconds": 3` in `config.json` changes how long he waits.
+
+### Melvi remembers
+
+- **This session:** every few minutes he sums up what you said in one sentence, so he still knows what happened half an hour ago.
+- **Earlier sessions:** the last 20, with the game, what you got stuck on and how it ended. He mentions it once when you come back to a game. Ask "Melvi, what did we do last time?"
+- It's all in `memory.json` on this PC, and not on GitHub. Delete the file and he forgets. `"memory": false` in `config.json` turns it off.
+- **Talking back and forth:** after he answers, you have nine seconds to go on without saying his name.
+- **He reads his own line before he says it.** If he repeats himself, or names a button or number that isn't in his notes, he tries again. If that fails too, he says he's not sure.
+
+Check him with `node test\fresh.js` (does he pick the right note?), `node test\live.js` (a whole pretend session) and `node test\replay.js "..\video-transcriber\output\<video>" "EVE Online"` (plays one of your recordings back to him).
+
 ### Melvi watches your screen and gives advice
 
-Like Alcom's desktop mate, Melvi knows which window you're in. It also takes a quick look at your screen now and then (at most every 40 s, just before it gives advice) and asks a vision model what's happening. Most of what it says on its own is now advice: a tip for the fight you're in, the next step for the error on screen, or a streaming nudge. If you go quiet for a minute while recording, it suggests what to talk about. If chat asks something and you don't answer, it reminds you.
+Like Alcom's desktop mate, Melvi knows which window you're in. It also takes a quick look at your screen now and then (at most every 40 s, just before it gives advice) and asks a vision model what's happening. About 30% of what it says on its own is advice (the rest is his personality, above): a tip for the fight you're in, the next step for the error on screen, or a streaming nudge. If you go quiet for a minute while recording, it suggests what to talk about. If chat asks something and you don't answer, it reminds you.
 
 - **Default: same brain as Alcom, window titles only.** Melvi uses the exact Ollama model the Alcom desktop mate uses (it reads Alcom's settings), so only one model is ever loaded on your GPU. `"vision": "off"` in `config.json` means no screenshots and no extra model: it gives advice from your window title, what you say and chat, just like Alcom.
 - **Optional, heavier:** set `"vision": "auto"`, and to let it actually see the screen that can see *and* talk: open a terminal and run `ollama pull gemma3:4b`. Melvi finds it by itself and uses it for both, so only one model sits on your GPU. Without a vision model, Melvi only knows your window titles.
 - **Privacy:** screenshots go only to Ollama on your PC. Melvi never looks while WhatsApp, Discord, mail, banking or password apps are in front. To use Claude's vision instead (sent to Anthropic, needs a key), set `"vision": "claude"` in `config.json`.
 - **Turn it off** with *Watch my screen* in the panel. The **Eyes** chip shows what it's using. The activity feed shows what it saw each time.
 - Some games in exclusive full-screen mode capture as a black screen. Use borderless/windowed mode if Melvi says it can't see anything.
-- How much is advice vs. random thoughts: `selfTalk.adviceShare` (0.8 = 80% advice).
+- How much is advice: `soul.adviceShare` (0.3 = 30%). With the personality off, `selfTalk.adviceShare` is used instead.
 
 ### If you can't hear Melvi in OBS
 
@@ -95,7 +151,7 @@ Want to see it before going live? **`test-mode.bat`** fakes chat messages and a 
 
 - Click **Start listening** once and allow the mic. Keep the panel open behind your game; minimised is fine.
 - Drag **Shout level** so the gold line sits a bit above your normal talking.
-- Type what you're doing in **Now playing**. It can't see your screen, so this is how it knows.
+- Type what you're doing in **Now playing** if the window title doesn't say it.
 - **Say it** makes it say your exact line. **Ask** (or Shift+Enter) sends your line to Claude as if you'd said it out loud.
 
 Speech-to-text needs internet and works in Edge or Chrome, not inside OBS. That's why the panel opens in Edge.

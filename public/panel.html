@@ -17,6 +17,14 @@
   h1 span { color: var(--glow); text-shadow: 0 0 10px rgba(95,246,255,.5); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
   .chip { padding: 3px 9px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); font-size: 12px; color: var(--dim); }
+  button.chip { cursor: pointer; } button.chip:active { transform: none; }
+  button.chip:hover, button.chip.open { border-color: var(--glow); color: var(--text); }
+  :focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
+  #pop { position: absolute; z-index: 20; width: 330px; max-width: calc(100vw - 24px); max-height: 75vh; overflow-y: auto; background: #0b2338; border: 1px solid #2a6a92; border-radius: 14px; padding: 14px; box-shadow: 0 16px 40px rgba(0,0,0,.55); }
+  #pop h3 { margin: 0 0 8px; font-size: 15px; } #pop p { margin: 6px 0 10px; } #pop select { flex: 1; min-width: 0; }
+  #pop .row + .row, #pop p + .row { margin-top: 8px; } #pop .row label { min-width: 62px; }
+  #pop .note { color: var(--gold); } #pop .keys { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; margin: 8px 0 10px; }
+  #pop .keys button { padding: 4px 10px; font: 12px ui-monospace, Consolas, monospace; } #pop .keys button.wait { border-color: var(--gold); color: var(--gold); }
   .chip b { font-weight: 600; }
   .chip.ok b { color: var(--green); } .chip.warn b { color: var(--gold); } .chip.bad b { color: var(--red); }
 
@@ -51,6 +59,12 @@
   .feed { height: 260px; overflow-y: auto; background: #021019; border: 1px solid var(--line); border-radius: 10px; padding: 8px; font-size: 13px; }
   .feed div { padding: 3px 2px; border-bottom: 1px solid rgba(23,64,95,.4); word-break: break-word; }
   .feed .pet { color: var(--glow); } .feed .chat b { color: var(--gold); } .feed .me { color: #c7e1ef; } .feed .sys { color: var(--dim); font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .stats div { background: #021019; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 12px; color: var(--dim); }
+  .stats b { display: block; font-size: 18px; color: var(--text); font-weight: 600; }
+  .feel { display: grid; grid-template-columns: 78px 1fr; gap: 5px 10px; align-items: center; font-size: 12px; color: var(--dim); margin: 10px 0; }
+  .feel i { display: block; height: 7px; border-radius: 4px; background: #021019; overflow: hidden; }
+  .feel i::after { content: ''; display: block; height: 100%; width: var(--v, 0%); background: var(--glow); transition: width .6s; }
   .heard { min-height: 22px; color: var(--dim); font-style: italic; }
   code { background: #021019; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); }
 </style>
@@ -59,16 +73,18 @@
 <header>
   <h1><span id="petName">Chomp</span> control panel</h1>
   <div class="chips">
-    <div class="chip" id="cServer">Server <b>…</b></div>
-    <div class="chip" id="cMic">Mic <b>…</b></div>
-    <div class="chip" id="cOverlay">Overlay <b>…</b></div>
-    <div class="chip" id="cTwitch">Twitch <b>…</b></div>
-    <div class="chip" id="cClaude">Brain <b>…</b></div>
-    <div class="chip" id="cEyes">Eyes <b>…</b></div>
-    <div class="chip" id="cVoice">Voice <b>…</b></div>
-    <div class="chip" id="cKeys">Hotkeys <b>…</b></div>
+    <button type="button" class="chip" id="cServer" data-chip="server" title="Server: restart Melvi">Server <b>…</b></button>
+    <button type="button" class="chip" id="cMic" data-chip="mic" title="Mic: turn on or off">Mic <b>…</b></button>
+    <button type="button" class="chip" id="cOverlay" data-chip="overlay" title="Overlay: links, preview, refresh">Overlay <b>…</b></button>
+    <button type="button" class="chip" id="cTwitch" data-chip="twitch" title="Twitch: connect your chat">Twitch <b>…</b></button>
+    <button type="button" class="chip" id="cClaude" data-chip="brain" title="Brain: start Ollama, pick a model">Brain <b>…</b></button>
+    <button type="button" class="chip" id="cEyes" data-chip="eyes" title="Eyes: what he can see">Eyes <b>…</b></button>
+    <button type="button" class="chip" id="cVoice" data-chip="voice" title="Voice: pick and test">Voice <b>…</b></button>
+    <button type="button" class="chip" id="cKeys" data-chip="hotkeys" title="Hotkeys: change or pause">Hotkeys <b>…</b></button>
   </div>
 </header>
+
+<div id="pop" role="dialog" hidden></div>
 
 <main>
   <section>
@@ -104,6 +120,25 @@
     <div class="reacts" id="reacts"></div>
   </section>
 
+  <section id="soul" hidden>
+    <h2><span class="pn">Melvi</span>'s head</h2>
+    <label class="toggle"><input type="checkbox" id="tSoul"><span>Personality on (moods, wages, plots, grudges)</span></label>
+    <div class="stats">
+      <div><b id="sMood">…</b>mood</div>
+      <div><b id="sOwed">0</b>squid you owe</div>
+      <div><b id="sDeaths">0</b>deaths today</div>
+    </div>
+    <div class="row">
+      <button id="bDied">I died</button><button id="bWon">I won</button><button id="bPaid">Pay all squid</button>
+    </div>
+    <p class="small" id="sPlot"></p>
+    <div class="feel" id="feel"></div>
+    <div class="row"><label for="spice">Teasing</label>
+      <select id="spice"><option value="gentle">Gentle</option><option value="normal">Normal</option><option value="savage">Savage</option></select>
+      <button class="danger" id="bForget" style="margin-left:auto">Wipe his memory</button></div>
+    <p class="small">Good moments for Shorts are saved in <code>clips.md</code>, next to run.bat.</p>
+  </section>
+
   <section id="stage" hidden>
     <h2>Circling Alcom</h2>
     <label class="toggle"><input type="checkbox" id="tOrbit"><span>Circle Alcom on its own, every <span id="orbitEvery">30–60</span> s</span></label>
@@ -125,6 +160,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+let openChip = '';
 let ws, petName = 'Chomp', hotkeys = {}, loudLevel = 0.35;
 const store = { get(k, d) { try { const v = localStorage.getItem('mate.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v) { try { localStorage.setItem('mate.' + k, JSON.stringify(v)); } catch {} } };
@@ -137,7 +173,7 @@ function connect() {
   ws.onclose = () => { chip('cServer', 'off', 'bad'); setTimeout(connect, 2000); };
   ws.onmessage = (e) => handle(JSON.parse(e.data));
 }
-function chip(id, text, cls) { const c = $(id); c.querySelector('b').textContent = text; c.className = 'chip ' + (cls || ''); }
+function chip(id, text, cls) { const c = $(id); c.querySelector('b').textContent = text; c.className = 'chip ' + (cls || '') + (c.dataset.chip === openChip ? ' open' : ''); }
 function handle(m) {
   switch (m.type) {
     case 'panelConfig':
@@ -151,6 +187,7 @@ function handle(m) {
       if (m.creature === 'whale' && m.layout) buildStage(m.layout, m.orbit || {}, m.hotkeys || {});
       break;
     case 'status':
+      lastStatus = m; if (openChip === 'overlay') drawPop();
       chip('cOverlay', m.overlays ? `${m.overlays} open` : 'not open', m.overlays ? 'ok' : 'warn');
       chip('cMic', m.mic ? 'on' : 'off', m.mic ? 'ok' : 'bad');
       chip('cEyes', m.eyes || 'off', /^screen/.test(m.eyes || '') ? 'ok' : m.eyes === 'off' ? '' : 'warn');
@@ -161,10 +198,14 @@ function handle(m) {
       }).join('') || '<div style="color:var(--gold)">No overlay connected. Check the OBS browser source address and that run.bat is open.</div>';
       if (m.state && typeof m.state.selfTalk === 'boolean') $('tSelf').checked = m.state.selfTalk;
       chip('cTwitch', m.twitch, m.twitch === 'connected' || m.twitch === 'mock' ? 'ok' : m.twitch === 'off' ? 'warn' : 'bad');
-      chip('cClaude', m.claude, /^(ollama |claude$)/.test(m.claude) ? 'ok' : m.claude === 'built-in lines' || m.claude === 'Ollama off' ? 'warn' : 'bad');
+      chip('cClaude', m.claude, /^(ollama |ServeLLM |claude$)/.test(m.claude) ? 'ok' : ['built-in lines', 'Ollama off', 'lines written ahead'].includes(m.claude) ? 'warn' : 'bad');
       chip('cVoice', m.tts, m.tts === 'neural' || m.tts === 'kokoro' ? 'ok' : 'warn');
       chip('cKeys', m.hotkeys, m.hotkeys === 'on' ? 'ok' : 'warn');
       break;
+    case 'soul': showSoul(m); break;
+    case 'chipInfo': chipData[m.name] = m; busy = ''; if (openChip === m.name) drawPop(); break;
+    case 'watch': $('tEyes').checked = m.on; break;
+    case 'hotkeys': hotkeys = m.hotkeys; buildReacts(); $('orbitKey').textContent = hotkeys.orbit || ''; break;
     case 'say': feed(`${petName}: ${m.user ? '@' + m.user + ' ' : ''}${m.text}`, 'pet'); break;
     case 'chat': feed(`<b>${esc(m.user)}</b>: ${esc(m.text)}`, 'chat', true); break;
     case 'heard': feed(`You: ${m.text}`, 'me'); break;
@@ -199,6 +240,101 @@ function setLoud(v) {
 }
 setLoud(store.get('loud', 0.35));
 $('loud').oninput = () => { setLoud($('loud').value); store.set('loud', loudLevel); pushSettings(); };
+
+// ---------- the buttons along the top ----------
+const chipData = {}; let lastStatus = {}, busy = '';
+const act = (name, what, extra = {}) => send({ type: 'chip', name, do: what, ...extra });
+const opts = (list, cur) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const POPS = {
+  server: (d) => [`<h3>Server</h3><p class="small">Runs at localhost:${d.port}. Up for ${d.minutes} min, using ${d.mb} MB.</p>
+    <div class="row"><button class="primary" id="pGo" ${d.canRestart ? '' : 'disabled'}>Restart Melvi</button></div>${d.canRestart ? '<p class="small">Takes a few seconds. He keeps his memory.</p>' : '<p class="small note">To restart, close the black window and open run.bat again.</p>'}`,
+    { pGo: () => { act('server', 'restart'); closePop(); } }],
+  overlay: () => [`<h3>Overlay</h3><p class="small">${(lastStatus.overlayInfo || []).map(o => `${esc(o.layer)} layer: ${o.loaded ? `${o.fps} fps, ${esc(o.size)}` : 'loading'}`).join('<br>') || 'None open. Add one of these links to OBS as a Browser source.'}</p>
+    <div class="row"><button data-copy="/overlay">Copy box link</button><button data-copy="/overlay?layer=front">Copy front</button><button data-copy="/overlay?layer=back">Copy back</button></div>
+    <div class="row"><button class="primary" id="pOpen">Open preview</button><button id="pReload">Refresh all overlays</button></div>`,
+    { pOpen: () => window.open('/overlay?preview', 'melviPreview'), pReload: () => act('overlay', 'reload') }],
+  twitch: (d) => [`<h3>Twitch chat</h3><p class="small">${d.state === 'connected' ? `Reading chat for <b>${esc(d.channel)}</b>.` : 'Type your channel name. Reading chat needs no login or password.'}</p>
+    <div class="row"><input type="text" id="pChan" value="${esc(d.channel)}" placeholder="your channel name" aria-label="Twitch channel"><button class="primary" id="pGo">Connect</button></div>
+    ${d.channel ? '<div class="row"><button id="pOff">Disconnect</button></div>' : ''}`,
+    { pGo: () => { wait('Connecting…'); act('twitch', 'connect', { channel: $('pChan').value }); }, pOff: () => act('twitch', 'disconnect') }],
+  brain: (d) => [`<h3>Brain</h3><p class="small">${d.resting ? 'Resting while you play or record, so your GPU stays free. He uses lines written ahead.' : d.serve ? 'Alcom uses ServeLLM, so Melvi does too whenever it runs.' : d.running ? 'Ollama is running. He writes his own lines.' : 'Ollama is off, so he only has ready-made lines.'}</p>
+    ${d.running ? `<div class="row"><label for="pModel">Model</label><select id="pModel">${opts([['', `Same as Alcom${d.alcom ? ` (${d.alcom})` : ''}`], ...d.models.map(x => [x, x])], d.choice)}</select></div>
+    ${d.choice && d.choice !== d.alcom ? '<p class="small note">A different model from Alcom means two models on your GPU when both talk.</p>' : ''}
+    <div class="row"><button class="primary" id="pTest">Make him say something</button></div>` : `<div class="row"><button class="primary" id="pGo">Start Ollama</button><button id="pAgain">Check again</button></div><p class="small">A model needs several GB of memory once he talks.</p>`}`,
+    { pGo: () => { wait('Starting Ollama…'); act('brain', 'start'); }, pAgain: () => act('brain'), pTest: () => act('brain', 'test'), pModel: (e) => act('brain', 'model', { model: e.target.value }) }],
+  eyes: (d) => [`<h3>Eyes</h3><div class="row"><label for="pMode">He sees</label><select id="pMode">${opts([['off', 'Nothing'], ['titles', 'Which window I am in'], ['screen', 'My screen (uses more GPU)']], d.mode)}</select></div>
+    <p class="small">${d.mode === 'off' ? 'He has his eyes shut.' : `Right now: ${esc(d.sees || 'nothing he knows')}`}</p><p class="small">Everything stays on this PC. He never looks at chat, mail or banking apps.</p>`,
+    { pMode: (e) => act('eyes', 'mode', { mode: e.target.value }) }],
+  voice: (d) => [`<h3>Voice</h3><div class="row"><label for="pMode">Engine</label><select id="pMode">${opts([['kokoro', 'Kokoro (on this PC)'], ['edge', 'Edge (needs internet)'], ['blub', 'Whale babble']], d.mode)}</select></div>
+    ${d.mode === 'kokoro' && d.voices.length ? `<div class="row"><label for="pVoice">Voice</label><select id="pVoice">${opts(d.voices.map(v => [v.id, v.name]), d.voice)}</select></div>
+    <div class="row"><label for="pSpeed">Speed</label><select id="pSpeed">${opts([[0.8, 'Slow'], [0.9, 'A bit slow'], [1, 'Normal'], [1.1, 'A bit fast'], [1.2, 'Fast']], d.speed)}</select></div>` : ''}
+    ${d.mode !== 'blub' ? `<div class="row"><label for="pFx">Effect</label><select id="pFx">${opts([['none', 'None'], ['deep', 'Deep sea'], ['abyss', 'Abyss (echo)']], d.effect)}</select></div>` : ''}
+    <div class="row"><button class="primary" id="pTest">Test voice</button></div>`,
+    { pMode: (e) => act('voice', 'set', { mode: e.target.value }), pVoice: (e) => { act('voice', 'set', { voice: e.target.value }); act('voice', 'test'); }, pSpeed: (e) => act('voice', 'set', { speed: +e.target.value }), pFx: (e) => act('voice', 'set', { effect: e.target.value }), pTest: () => act('voice', 'test') }],
+  hotkeys: (d) => [`<h3>Hotkeys</h3><p class="small">${d.works ? 'Click one, then press the new keys. Esc cancels.' : 'Hotkeys are not working: ' + esc(d.state)}</p>
+    <div class="keys">${Object.entries(d.hotkeys).map(([k, c]) => `<span>${esc(KEY_NAMES[k] || k)}</span><button data-key="${esc(k)}">${esc(c)}</button>`).join('')}</div>
+    <div class="row"><button class="primary" id="pPause">${d.paused ? 'Turn hotkeys back on' : 'Pause hotkeys'}</button></div>`, { pPause: () => act('hotkeys', 'pause') }],
+};
+const KEY_NAMES = { laugh: 'Laugh', gasp: 'Gasp', hype: 'Hype', chomp: 'Chomp', roast: 'Roast me', sleep: 'Sleep / wake', hide: 'Hide / show', orbit: 'Circle Alcom', died: 'I died', won: 'I won', love: 'Love', sad: 'Sad', paid: 'Pay all squid' };
+let catching = null;
+function wait(text) { busy = text; drawPop(); }
+function drawPop() {
+  const d = openChip === 'overlay' ? {} : chipData[openChip], p = $('pop');
+  if (!openChip) return;
+  if (!d) { p.innerHTML = '<p class="small">One moment…</p>'; return; }
+  if (catching) return;
+  const [html, on] = POPS[openChip](d), focused = document.activeElement && p.contains(document.activeElement) ? document.activeElement.id : '', typed = openChip === 'twitch' && $('pChan') ? $('pChan').value : null;
+  p.innerHTML = html + (busy ? `<p class="small">${esc(busy)}</p>` : d.note ? `<p class="small note" role="alert">${esc(d.note)}</p>` : '');
+  if (typed !== null && $('pChan') && (busy || d.note)) $('pChan').value = typed;
+  if (busy) p.querySelectorAll('button').forEach(b => b.disabled = true);
+  for (const [id, f] of Object.entries(on)) { const e = $(id); if (e) e[e.tagName === 'SELECT' ? 'onchange' : 'onclick'] = f; }
+  if ($('pChan')) $('pChan').onkeydown = (e) => { if (e.key === 'Enter') $('pGo').click(); };
+  p.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(`http://localhost:${location.port}${b.dataset.copy}`).then(() => { const t = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = t, 1200); }));
+  p.querySelectorAll('[data-key]').forEach(b => b.onclick = () => { stopCatching(); catching = b; b.dataset.was = b.textContent; b.textContent = 'Press keys…'; b.classList.add('wait'); act('hotkeys', 'hold'); });
+  if (focused && $(focused)) $(focused).focus();
+}
+function stopCatching() { if (catching) { catching.textContent = catching.dataset.was; catching.classList.remove('wait'); catching = null; } }
+addEventListener('keydown', (e) => {
+  if (catching) {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') return stopCatching();
+    const k = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^F\d+$/.test(e.code) ? e.code : '';
+    if (['Control', 'Alt', 'Shift', 'Meta', 'AltGraph'].includes(e.key)) return;
+    const key = catching.dataset.key; stopCatching();
+    act('hotkeys', 'set', { key, combo: `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${k || '?'}` });
+  } else if (e.key === 'Escape' && openChip) { const c = openChip; closePop(); document.querySelector(`[data-chip=${c}]`).focus(); }
+}, true);
+function closePop() { stopCatching(); busy = ''; openChip = ''; $('pop').hidden = true; document.querySelectorAll('.chip.open').forEach(c => c.classList.remove('open')); }
+document.querySelectorAll('[data-chip]').forEach(c => c.onclick = () => {
+  const name = c.dataset.chip, was = openChip; closePop();
+  if (name === 'mic') return $('micBtn').click();
+  if (was === name) return;
+  openChip = name; c.classList.add('open'); delete chipData[name];
+  const p = $('pop'), r = c.getBoundingClientRect(); p.hidden = false; p.setAttribute('aria-label', name);
+  p.style.top = r.bottom + scrollY + 8 + 'px'; p.style.left = Math.max(12, Math.min(r.left, document.documentElement.clientWidth - p.offsetWidth - 12)) + 'px';
+  drawPop(); if (name !== 'overlay') act(name);
+});
+addEventListener('pointerdown', (e) => { if (openChip && !$('pop').contains(e.target) && !e.target.closest('[data-chip]')) closePop(); });
+
+// ---------- Melvi's head ----------
+function showSoul(m) {
+  $('soul').hidden = false; $('tSoul').checked = m.on;
+  $('sMood').textContent = m.quiet ? 'silent' : m.mood; $('sOwed').textContent = m.owed; $('sDeaths').textContent = m.deaths;
+  if (document.activeElement !== $('spice')) $('spice').value = m.spice;
+  $('sPlot').textContent = `Plot, chapter ${m.chapter} of ${m.chapters}: ${m.chapterName}. ${m.bet ? `Bet running: ${m.bet.squid} squid, ${m.bet.left} min left. ` : ''}Remembers ${m.streams} stream${m.streams === 1 ? '' : 's'}, ${m.allDeaths} death${m.allDeaths === 1 ? '' : 's'}, ${m.viewers} viewer${m.viewers === 1 ? '' : 's'} and ${m.gags} running joke${m.gags === 1 ? '' : 's'}.`;
+  $('feel').innerHTML = Object.entries(m.feelings).map(([k, v]) => `<span>${esc(k)}</span><i style="--v:${Math.round(v * 100)}%"></i>`).join('');
+}
+$('tSoul').onchange = () => send({ type: 'soul', enabled: $('tSoul').checked });
+$('spice').onchange = () => { send({ type: 'soul', spice: $('spice').value }); $('spice').blur(); };
+$('bDied').onclick = () => send({ type: 'soul', do: 'died' });
+$('bWon').onclick = () => send({ type: 'soul', do: 'won' });
+$('bPaid').onclick = () => send({ type: 'soul', do: 'paid' });
+let forgetArmed = null;
+$('bForget').onclick = () => {
+  const b = $('bForget');
+  if (!forgetArmed) { b.textContent = 'Click again to wipe'; forgetArmed = setTimeout(() => { forgetArmed = null; b.textContent = 'Wipe his memory'; }, 4000); return; }
+  clearTimeout(forgetArmed); forgetArmed = null; b.textContent = 'Wipe his memory'; send({ type: 'soul', do: 'forget' });
+};
 
 // ---------- reactions ----------
 // ---------- stage layout ----------

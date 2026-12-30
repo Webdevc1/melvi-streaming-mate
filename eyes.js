@@ -8,7 +8,7 @@ const path = require('path');
 const light = require('./light');
 
 const ENTERTAINMENT = /youtube|netflix|prime video|hotstar|jiocinema|instagram|reddit|twitter|\bx\.com|facebook|9gag|crunchyroll|spotify/i;
-const GAMES = /eve online|monster hunter|battle cats|steam|epic games|albion|valorant|minecraft|genshin|elden ring|league of legends|counter-strike|cs2|dota|fortnite|apex|overwatch/i;
+const GAMES = /eve online|^eve(?: -|$)|monster hunter|battle cats|steam|epic games|albion|valorant|minecraft|genshin|elden ring|league of legends|counter-strike|cs2|dota|fortnite|apex|overwatch/i;
 const CODE = /visual studio code|vs code|pycharm|intellij|cursor|jupyter|powershell|command prompt|terminal|windows terminal|anaconda|notepad\+\+|sublime|vim/i;
 const STUDY = /leetcode|codeforces|codechef|geeksforgeeks|hackerrank|atcoder|stack overflow|mdn|w3schools|kaggle|coursera|udemy|nptel|arxiv|wikipedia|docs|documentation/i;
 const CREATE = /obs|warudo|davinci|resolve|blender|tripo|premiere|canva|figma|photoshop/i;

@@ -4,3 +4,8 @@ node_modules/
 api-key.txt
 # lines Melvi writes ahead for game mode
 lines.json
+# what Melvi remembers about your sessions
+memory.json
+# what Melvi remembers about you and your viewers, and his clip list
+soul.json*
+clips.md
